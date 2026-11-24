@@ -7,22 +7,43 @@ import {Checkbox,Empty,Spin} from 'antd';
 import type {ChartData,Quote,Rules} from '../../shared/types.ts';
 import {bandSeries,isFresh} from '../../shared/indicators.ts';
 import {minuteSession,shanghaiMinute} from '../../shared/chartTimeline.ts';
-import {tradeObservations} from '../../shared/tradeObservations.ts';
+import {tradeObservations,type TradeObservation} from '../../shared/tradeObservations.ts';
+import {DAILY_TRADE_RULES,dailyTradeObservations,type DailyTradeObservation} from '../../shared/dailyTradeObservations.ts';
 
 echarts.use([LineChart,BarChart,CandlestickChart,GridComponent,TooltipComponent,DataZoomComponent,MarkLineComponent,MarkPointComponent,CanvasRenderer]);
+
+type ChartObservation = TradeObservation | DailyTradeObservation;
+const markers = {
+ entry: {name:'开仓观察', label:'开', symbol:'triangle', rotation:0, offset:[0,13], position:'bottom', fill:'#d94a52', text:'#b73c43'},
+ setup: {name:'形态观察', label:'形', symbol:'diamond', rotation:0, offset:[0,13], position:'bottom', fill:'#bc831e', text:'#8b5b10'},
+ cooling: {name:'动能降温', label:'降', symbol:'diamond', rotation:0, offset:[0,-13], position:'top', fill:'#bc831e', text:'#8b5b10'},
+ exit: {name:'减仓观察', label:'减', symbol:'triangle', rotation:180, offset:[0,-13], position:'top', fill:'#138768', text:'#087354'},
+};
+
+function observationName(point: ChartObservation, daily: boolean) {
+ return daily && point.kind==='exit' ? '卖出观察' : markers[point.kind].name;
+}
+
+function rsiChange(point: ChartObservation) {
+ return 'rsi' in point ? `RSI ${point.previousRsi.toFixed(1)} → ${point.rsi.toFixed(1)}` : null;
+}
+
 export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:ChartData|null;technical?:ChartData;quote?:Quote;loading:boolean;bands:boolean;rules:Rules;now:number}){
  const ref=useRef<HTMLDivElement>(null);
  const [showPoints,setShowPoints]=useState(true);
- const validTechnical=technical?.symbol===data?.symbol&&technical?.period==='m5'?technical:undefined;
- const points=useMemo(()=>validTechnical?tradeObservations(validTechnical.bars,rules,Date.now(),validTechnical.indicatorTime):[],[validTechnical,rules.oversold,rules.overbought]);
+ const daily=data?.period==='day';
+ const validTechnical=!daily&&technical?.symbol===data?.symbol&&technical?.period==='m5'?technical:undefined;
  const session=useMemo(()=>minuteSession(data?.period==='minute'?data.bars:[]),[data]);
- const visiblePoints=useMemo(()=>{
-  if(!data||data.period==='day')return [];
+ const visiblePoints=useMemo<ChartObservation[]>(()=>{
+  if(!data)return [];
+  if(data.period==='day')return dailyTradeObservations(data.bars,Date.now(),data.indicatorTime);
+  if(!validTechnical)return [];
   const available=new Set((data.period==='minute'?session.bars.filter(b=>b!==null):data.bars).map(b=>shanghaiMinute(b.time)));
-  return points.filter(p=>available.has(shanghaiMinute(p.time)));
- },[data,session,points]);
+  return tradeObservations(validTechnical.bars,rules,Date.now(),validTechnical.indicatorTime)
+   .filter(p=>available.has(shanghaiMinute(p.time)));
+ },[data,session,validTechnical,rules.oversold,rules.overbought]);
  const latest=visiblePoints.at(-1);
- const recent=latest&&quote&&isFresh(quote.time,now)&&now-Date.parse(latest.time)>=0&&now-Date.parse(latest.time)<=420000;
+ const recent=!daily&&latest&&quote&&isFresh(quote.time,now)&&now-Date.parse(latest.time)>=0&&now-Date.parse(latest.time)<=420000;
  useEffect(()=>{
   if(!ref.current||!data?.bars.length)return;
   const chart=echarts.init(ref.current,undefined,{renderer:'canvas'});
@@ -32,8 +53,21 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:
   const line=(name:string,values:(number|null)[],color:string,dashed=false)=>({name,type:'line' as const,data:values,symbol:'none',lineStyle:{width:1.3,color,type:dashed?'dashed' as const:'solid' as const},itemStyle:{color},connectNulls:false});
   const priceSeries:any=minute?{name:'成交价',type:'line',data:bars.map(b=>b?.close??null),symbol:'none',connectNulls:false,lineStyle:{width:1.7,color:'#3478f6'},itemStyle:{color:'#3478f6'},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(52,120,246,0.13)'},{offset:1,color:'rgba(52,120,246,0)'}])},markLine:quote?{symbol:'none',silent:true,label:{show:false},lineStyle:{color:'#c8cdd6',type:'dashed'},data:[{yAxis:quote.previousClose}]}:undefined}:{name:'价格',type:'candlestick',data:data.bars.map(b=>[b.open,b.close,b.low,b.high]),itemStyle:{color:'#ed5b5b',color0:'#1aa784',borderColor:'#ed5b5b',borderColor0:'#1aa784'}};
   if(showPoints&&visiblePoints.length)priceSeries.markPoint={
-   symbol:'triangle',symbolSize:14,
-   data:visiblePoints.map(p=>({name:p.kind==='entry'?'开仓观察':'减仓观察',coord:[minute?shanghaiMinute(p.time).slice(-5):shanghaiMinute(p.time),p.price],value:p.price,symbolRotate:p.kind==='entry'?0:180,symbolOffset:p.kind==='entry'?[0,13]:[0,-13],itemStyle:{color:p.kind==='entry'?'#d94a52':'#138768',borderColor:'#fff',borderWidth:1},label:{show:true,formatter:p.kind==='entry'?'开':'减',position:p.kind==='entry'?'bottom':'top',color:p.kind==='entry'?'#b73c43':'#087354',fontSize:10},tooltip:{trigger:'item',formatter:()=>`<b>${p.kind==='entry'?'开仓观察':'减仓观察'}</b><br/>${shanghaiMinute(p.time)} · 5分钟已收盘<br/>收盘参考价 ${p.price.toFixed(3)}<br/>RSI ${p.previousRsi.toFixed(1)} → ${p.rsi.toFixed(1)}<br/>${p.reason}<br/>收盘后确认，实际成交价可能不同`}}))
+   symbolSize:14,
+   data:visiblePoints.map(point=>{
+    const marker=markers[point.kind], name=observationName(point,daily);
+    const time=daily?point.time.slice(0,10):shanghaiMinute(point.time);
+    return {
+     name,coord:[minute?time.slice(-5):time,point.price],value:point.price,
+     symbol:marker.symbol,symbolRotate:marker.rotation,symbolOffset:marker.offset,
+     itemStyle:{color:marker.fill,borderColor:'#fff',borderWidth:1},
+     label:{show:true,formatter:daily&&point.kind==='exit'?'卖':marker.label,position:marker.position,color:marker.text,fontSize:10},
+     tooltip:{trigger:'item',formatter:()=>[
+      `<b>${name}</b>`,`${time} · ${daily?'日K':'5分钟'}已收盘`,
+      `收盘参考价 ${point.price.toFixed(3)}`,rsiChange(point),point.reason,point.kind==='cooling'?null:'收盘后确认，实际成交价可能不同',
+     ].filter(Boolean).join('<br/>')},
+    };
+   }),
   };
   const series:any[]=[priceSeries,{name:'成交量（份）',type:'bar',xAxisIndex:1,yAxisIndex:1,data:bars.map(b=>b?{value:b.volume,itemStyle:{color:b.close>=b.open?'rgba(237,91,91,.55)':'rgba(26,167,132,.55)'}}:null)}];
   if(minute)series.push(line('成交均价',bars.map(b=>b?.average??null),'#e5ad43'));
@@ -41,16 +75,57 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:
   chart.setOption({animation:false,textStyle:{fontFamily:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',fontSize:11,color:'#8b94a6'},grid:[{left:64,right:32,top:32,height:'55%'},{left:64,right:32,top:'72%',height:'15%'}],tooltip:{trigger:'axis',axisPointer:{type:'cross'},backgroundColor:'rgba(255,255,255,.97)',borderColor:'#e9edf3',textStyle:{color:'#35425a',fontSize:12},confine:true},axisPointer:{link:[{xAxisIndex:'all'}]},xAxis:[{type:'category',data:labels,boundaryGap:!minute,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{show:false}},{type:'category',data:labels,boundaryGap:!minute,gridIndex:1,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{color:'#98a1af',formatter:(v:string,index:number)=>minute?(index===120?'11:30 / 13:00':v):data.period==='day'?v.slice(5):v.slice(-5),interval:minute?(index:number)=>[0,60,120,181,241].includes(index):'auto',showMinLabel:true,showMaxLabel:true,hideOverlap:true}}],yAxis:[{scale:true,splitNumber:4,axisLabel:{formatter:(v:number)=>v.toFixed(3)},splitLine:{lineStyle:{color:'#f0f2f6',type:'dashed'}},axisLine:{show:false}},{scale:true,gridIndex:1,splitNumber:2,axisLabel:{formatter:(v:number)=>`${(v/10000).toFixed(0)}万`},splitLine:{show:false}}],dataZoom:minute?[]:[{type:'inside',xAxisIndex:[0,1],start:Math.max(0,100-80/bars.length*100),end:100}],series});
   const observer=new ResizeObserver(()=>chart.resize());observer.observe(ref.current);
   return()=>{observer.disconnect();chart.dispose();};
- },[data,session,quote?.previousClose,bands,showPoints,visiblePoints]);
+ },[data,session,quote?.previousClose,bands,showPoints,visiblePoints,daily]);
  const pointCount=showPoints?visiblePoints.length:0;
  const insufficient=validTechnical&&validTechnical.rsi===null;
+ const latestRsi=latest?rsiChange(latest):null;
+ const dataStatus=daily
+  ?(data.indicatorTime?'暂无确认的日线观察点':'已收盘日线暂未就绪')
+  :(!validTechnical?'5分钟数据暂未就绪':insufficient?'5分钟样本不足':'暂无确认的买卖观察点');
  return <div className="chart-wrapper">
-  <div className="trade-chart-toolbar"><Checkbox checked={showPoints} disabled={data?.period==='day'} onChange={e=>setShowPoints(e.target.checked)}>买卖观察点</Checkbox><span className="trade-chart-legend"><span className="entry-color">▲ 开仓观察</span><span className="exit-color">▼ 减仓观察</span><span>{data?.period==='day'?'5分钟信号仅在分时／5分钟图展示':`${pointCount} 个确认点`}</span></span></div>
+  <div className="trade-chart-toolbar">
+   <Checkbox checked={showPoints} onChange={e=>setShowPoints(e.target.checked)}>买卖观察点</Checkbox>
+   <span className="trade-chart-legend">
+    <span className="entry-color">▲ 开仓观察</span>
+    <span className="exit-color">▼ {daily?'卖出观察':'减仓观察'}</span>
+    <span className="setup-color">◆ {daily?'形态观察':'动能降温'}</span>
+    <span>{pointCount} 个确认点</span>
+   </span>
+  </div>
   <div className="price-chart" ref={ref} style={{display:data?'block':'none'}} role="img" aria-label={`${quote?.name??data?.symbol??''}价格及成交量图，${data?.bars.length??0}条数据${data?.period==='minute'?'，完整交易时间09:30至15:00，午休压缩':''}，${pointCount}个买卖观察点`}/>
   {!data&&<div className="chart-placeholder">{loading?<Spin tip="正在读取公开行情…"><div style={{width:200,height:40}}/></Spin>:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂时没有图表数据"/>}</div>}
-  {data&&data.period!=='day'&&<div className={`trade-observation ${showPoints&&latest?latest.kind:''}`} role="status">
-   {showPoints&&latest?<><strong>{recent?'最新确认':'历史观察'} · {latest.kind==='entry'?'开仓观察':'减仓观察'}</strong><span>{shanghaiMinute(latest.time)} · 收盘参考价 <b>{latest.price.toFixed(3)}</b> · RSI {latest.previousRsi.toFixed(1)} → {latest.rsi.toFixed(1)}</span><span>{latest.reason}。{recent?'请结合日线趋势与仓位判断。':'此为历史触发点，不代表当前仍可操作。'}</span></>:<><strong>{!showPoints?'买卖观察点已隐藏':!validTechnical?'5分钟数据暂未就绪':insufficient?'5分钟样本不足':'暂无确认的买卖观察点'}</strong><span>RSI回升穿过{rules.oversold}且收盘上涨 → 开仓观察；回落穿过{rules.overbought}且收盘下跌 → 减仓观察。同一时间只跟踪一个仓位状态，开仓后须先出现减仓点。</span></>}
-   <small>5分钟K线收盘后确认，点位为收盘参考价，实际成交价可能不同。规则未经收益回测，不代表价格预测。{data.period==='minute'?'分时横轴固定至15:00，未来和缺失行情留空。':''}</small>
+  {data&&<div className={`trade-observation ${showPoints&&latest?latest.kind:''}`} role="status">
+   {showPoints&&latest?<>
+    <strong>{daily?'最近日线观察':recent?'最新确认':'历史观察'} · {observationName(latest,daily)}</strong>
+    <span>{daily?latest.time.slice(0,10):shanghaiMinute(latest.time)} · 收盘参考价 <b>{latest.price.toFixed(3)}</b>{latestRsi&&` · ${latestRsi}`}</span>
+    <span>{latest.reason}。{!daily&&(recent?'请结合日线趋势与仓位判断。':'此为历史触发点。')}</span>
+   </>:<>
+    <strong>{showPoints?dataStatus:'买卖观察点已隐藏'}</strong>
+    <span>{daily?'结合收盘价、均线与成交量确认，触发条件见下方策略。':`RSI 回升至 ${rules.oversold} 且收盘上涨时观察开仓。RSI 回落至 ${rules.overbought} 时观察动能降温，后续收盘跌破参考低点时观察减仓。`}</span>
+   </>}
+   <small>{daily?'按已收盘日 K 和图内开仓参考价演算。策略未经收益回测。':'5分钟K线收盘后确认，点位为收盘参考价，实际成交价可能不同。规则未经收益回测。'}{data.period==='minute'?'分时横轴固定至15:00，未来和缺失行情留空。':''}</small>
   </div>}
+  <TradeStrategyNotes rules={rules}/>
  </div>;
+}
+
+function TradeStrategyNotes({rules}:{rules:Rules}){
+ const {volumeDays,breakoutVolumeRatio,profitActivation,profitExit,stopLoss}=DAILY_TRADE_RULES;
+ return <details className="trade-strategy-details">
+  <summary>买卖点策略</summary>
+  <dl>
+   <dt>分时／5分钟 · RSI</dt>
+   <dd>已收盘的 5 分钟 RSI(14) 从低于 {rules.oversold} 回到阈值及以上且收盘上涨时观察开仓。RSI 从高于 {rules.overbought} 回到阈值及以下时标记动能降温。</dd>
+   <dd>参考低点取降温前最近已确认且收盘仍守住的回踩低点。该低点不高于前一根 K 线的低点，并由后一根 K 线抬高低点确认。降温后，后续收盘跌破参考低点时标记减仓。RSI 重回超买区时取消这次等待。</dd>
+   <dt>日 K · 开仓与形态</dt>
+   <dd>收盘向上穿过 MA5 或 MA20 且量比大于 {breakoutVolumeRatio} 时观察开仓。量比用当日成交量除以前 {volumeDays} 个交易日日均成交量。</dd>
+   <dd>MA20 放量突破后，首次收盘回落但守住 MA20、量比低于 1 且成交量少于突破日时，标记缩量回踩。</dd>
+   <dd>倍阳缩倍阴以连续三根日 K 确认。首日上涨收阳、成交量达前一日 2 倍，次日收跌且阴线实体较小、量不超过阳线一半，第三日实体不超过首根一半。后两日低点守住首日低点。</dd>
+   <dt>日 K · 卖出</dt>
+   <dd>收盘跌破 MA20，或按图中开仓点收盘价计算的亏损超过 {stopLoss}% 时观察卖出。收盘盈利曾达 {profitActivation}% 后，回落至 {profitExit}% 或以下时观察止盈。开仓后的同向信号显示为形态观察，沿用原参考成本。</dd>
+   <dt>盘面复核</dt>
+   <dd>留意量比低于 0.5 的明显缩量、缩量创新高、放量滞涨和缩量止跌。结合情绪冰点、早盘急跌后的承接、尾盘急拉后的回撤风险，以及消息、题材、资金和走势持续性复核。</dd>
+   <dd>原帖的个股经验包括涨停时量比低于 1、强势股日涨幅高于 5% 且换手约 5%–30%。持仓数量、弱势补仓和分歧转一致也需结合盘面与实际持仓判断。</dd>
+  </dl>
+ </details>;
 }

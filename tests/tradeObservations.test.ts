@@ -14,9 +14,9 @@ test('entry confirms recovery from oversold on a rising closed candle, at its ac
  assert.ok(result[0].rsi>=30);assert.ok(result[0].reason.includes('30'));
  assert.equal(result[0].rsi,rsi(prices.slice(0,19)));
 });
-test('exit confirms cooling from overbought and continuous extreme states are not repeated',()=>{
+test('an overbought recovery alone marks cooling without a reduction',()=>{
  const result=tradeObservations(bars(prices.map(p=>200-p)),DEFAULT_RULES,now);
- assert.equal(result.length,1);assert.equal(result[0].kind,'exit');assert.ok(result[0].rsi<=70);
+ assert.equal(result.length,1);assert.equal(result[0].kind,'cooling');assert.ok(result[0].rsi<=70);
  assert.equal(tradeObservations(bars(prices.slice(0,18)),DEFAULT_RULES,now).length,0);
 });
 test('forming candles and the two-second close guard cannot create early points',()=>{
@@ -44,25 +44,50 @@ test('thresholds follow configured rules, independently of notification preferen
  assert.equal(tradeObservations(bars().slice(0,14),DEFAULT_RULES,now).length,0);
  assert.equal(tradeObservations(bars(),{...DEFAULT_RULES,oversold:80,overbought:20},now).length,0);
 });
-// 用连续收盘价构造序列，便于表达多次穿越
-const series=(values:number[]):Bar[]=>values.map((close,i)=>({time:new Date(Date.parse('2026-11-11T09:35:00+08:00')+i*300000).toISOString(),open:close,close,high:close+.1,low:close-.1,volume:100,amount:400}));
 const decline=Array.from({length:16},(_,i)=>100-i);
 test('one position at a time: a second oversold recovery does not add another entry',()=>{
  // 跌至超卖 → 反弹穿越30 → 再跌回超卖 → 再次反弹穿越30
  const values=[...decline,88,92,95,90,86,82,80,84,88,92];
- const result=tradeObservations(series(values),DEFAULT_RULES,now);
+ const result=tradeObservations(bars(values),DEFAULT_RULES,now);
  assert.equal(result.length,1);
  assert.equal(result[0].kind,'entry');
- assert.equal(result[0].time,series(values)[17].time);
+ assert.equal(result[0].time,bars(values)[17].time);
 });
 test('entry and exit keep alternating so each point is a position change',()=>{
- const roundTrip=series([...decline,88,92,96,100,104,108,112,116,120,124,122,118,114,110,106,102,98,94,90,86,80,74,68,62,56,60,66,72]);
+ const roundTrip=bars([...decline,88,92,96,100,104,108,112,116,120,117,121,125,122,118,114,110,106,102,98,94,90,86,80,74,68,62,56,60,66,72]);
  const result=tradeObservations(roundTrip,DEFAULT_RULES,now);
- assert.deepEqual(result.map(p=>p.kind),['entry','exit','entry']);
+ assert.deepEqual(result.map(p=>p.kind),['entry','cooling','exit','entry']);
 });
-test('the first crossing inside the window is kept even when it is an exit',()=>{
- const fadingIn=series([...Array.from({length:16},(_,i)=>100+i),112,108,104,100,96]);
- const result=tradeObservations(fadingIn,DEFAULT_RULES,now);
- assert.equal(result.length,1);
- assert.equal(result[0].kind,'exit');
+
+const rally=Array.from({length:16},(_,index)=>100+index);
+const coolingRally=[...rally,114,117,119,121,117,116,114];
+
+test('a reduction needs a later confirmed close strictly below the reference low',()=>{
+ const history=bars([...coolingRally,113.9,113.8,104]);
+ const points=tradeObservations(history,DEFAULT_RULES,now);
+ assert.deepEqual(points.map(({kind,time,price})=>[kind,time,price]),[
+  ['cooling',history[22].time,114],['exit',history[24].time,113.8],
+ ]);
+ assert.match(points[1].reason,/113\.900/);
+ const cachedPoints=tradeObservations(history,DEFAULT_RULES,now,history[23].time);
+ assert.deepEqual(cachedPoints,points.slice(0,1));
+});
+
+test('even a breakdown on the cooling candle needs a later close before marking a reduction',()=>{
+ const history=bars([...rally,114,117,119,121,111,110]);
+ assert.deepEqual(tradeObservations(history,DEFAULT_RULES,now).map(({kind,price})=>[kind,price]),[
+  ['cooling',111],['exit',110],
+ ]);
+});
+
+test('a pivot confirmed after the cooling signal cannot become its reference',()=>{
+ const history=bars([...rally,100,104,98]);
+ assert.deepEqual(tradeObservations(history,DEFAULT_RULES,now).map(({kind,price})=>[kind,price]),[['cooling',100]]);
+});
+
+test('recovering into overbought cancels the pending reduction before a new cooling signal',()=>{
+ const history=bars([...coolingRally,130,129,112,111]);
+ assert.deepEqual(tradeObservations(history,DEFAULT_RULES,now).map(({kind,price})=>[kind,price]),[
+  ['cooling',114],['cooling',112],['exit',111],
+ ]);
 });
