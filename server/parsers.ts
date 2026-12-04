@@ -1,9 +1,21 @@
 import {load} from 'cheerio';
 import {INSTRUMENTS} from '../shared/catalog.ts';
+import {GLOBAL_INSTRUMENTS,globalMarketDate,type GlobalQuote} from '../shared/globalMarket.ts';
 import type {Bar,Period,Quote,Holder} from '../shared/types.ts';
 export function number(value:unknown):number|null {
  if(value===null||value===undefined||String(value).trim()===''||String(value)==='--')return null;
  const n=Number(String(value).replaceAll(',',''));return Number.isFinite(n)?n:null;
+}
+
+export function parseGlobalQuotes(payload:any,now=Date.now()):GlobalQuote[] {
+ const rows=payload?.data?.diff;
+ if(!Array.isArray(rows))return [];
+ return GLOBAL_INSTRUMENTS.flatMap(instrument=>{
+  const row=rows.find(row=>row?.f13===instrument.market&&row.f12===instrument.code);
+  const price=number(row?.f2),changePct=number(row?.f3),seconds=number(row?.f124);
+  if(price===null||price<=0||changePct===null||seconds===null||seconds<=0||seconds*1000>now)return [];
+  return [{...instrument,price,changePct,time:new Date(seconds*1000).toISOString(),date:globalMarketDate(seconds*1000,instrument.region)}];
+ });
 }
 function timestamp(s:string):string {
  if(/^\d{8}$/.test(s))return `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)}`;

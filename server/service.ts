@@ -1,8 +1,9 @@
 import {HOLDER_HISTORY_NOTE} from '../shared/disclosure.ts';
 import {ETFS,INSTRUMENTS,findEtf} from '../shared/catalog.ts';
+import {GLOBAL_INSTRUMENTS,GLOBAL_MARKET_REFRESH_MS,type GlobalMarket} from '../shared/globalMarket.ts';
 import {bollinger,rsi,closedBars} from '../shared/indicators.ts';
 import type {Mode,Period,MarketData,ChartData,HolderData,Envelope} from '../shared/types.ts';
-import {parseTencentQuotes,parseBars,parseMinute,parseHolders,number} from './parsers.ts';
+import {parseTencentQuotes,parseBars,parseMinute,parseHolders,parseGlobalQuotes,number} from './parsers.ts';
 export function validateRequest(symbol:string,period:string,mode:string='live'):void{
  if(!findEtf(symbol))throw new Error('不支持的ETF代码');
  if(!['minute','m5','day'].includes(period))throw new Error('不支持的时间周期');
@@ -26,6 +27,17 @@ export function createService(fetchText:(url:string,encoding?:string)=>Promise<s
     if(!quotes.length)throw new Error('公开数据源暂未返回有效行情，请稍后重试');
     const result={...meta(mode,'腾讯财经 · 公开行情',sourceUrl),quotes};
     if(quotes.length<INSTRUMENTS.length)result.warnings.push(`仅获取到${quotes.length}/${INSTRUMENTS.length}个标的行情，缺失标的不参与统计`);
+    return result;
+   });
+  },
+  async globalMarket():Promise<GlobalMarket>{
+   return cached('global-market',GLOBAL_MARKET_REFRESH_MS,async()=>{
+    const codes=GLOBAL_INSTRUMENTS.map(instrument=>`${instrument.market}.${instrument.code}`).join(',');
+    const sourceUrl=`https://push2.eastmoney.com/api/qt/ulist.np/get?secids=${codes}&fields=f2,f3,f12,f13,f124&fltt=2`;
+    const quotes=parseGlobalQuotes(JSON.parse(await fetchText(sourceUrl)));
+    if(!quotes.length)throw new Error('未取得有效的外围行情');
+    const result={...meta('live','东方财富 · 外围行情',sourceUrl),quotes};
+    if(quotes.length<GLOBAL_INSTRUMENTS.length)result.warnings.push(`已取得 ${quotes.length}/${GLOBAL_INSTRUMENTS.length} 个标的行情，缺失数据未纳入比较`);
     return result;
    });
   },

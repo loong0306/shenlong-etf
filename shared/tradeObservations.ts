@@ -1,11 +1,11 @@
-import {closedBars,rsi} from './indicators.ts';
+import {bollinger,closedBars,rsi} from './indicators.ts';
 import {shanghaiMinute} from './chartTimeline.ts';
 import type {Bar,Rules} from './types.ts';
 
 export interface TradeObservation {
- kind:'entry'|'cooling'|'exit';time:string;price:number;rsi:number;previousRsi:number;reason:string;
+ kind:'entry'|'rebound'|'cooling'|'exit';time:string;price:number;rsi:number;previousRsi:number;reason:string;
 }
-// Entry and exit change the position state. Cooling is an observation in any state.
+// Entry and exit change the position state. Rebounds and cooling are observations.
 // The initial position is unknown, so a confirmed reduction can precede the first entry.
 // These are chart observations; the notification enabled flag does not hide history.
 export function tradeObservations(bars:Bar[],rules:Rules,now=Date.now(),confirmedThrough?:string|null):TradeObservation[] {
@@ -38,9 +38,16 @@ export function tradeObservations(bars:Bar[],rules:Rules,now=Date.now(),confirme
     points.push({...point,kind:'cooling',reason:`RSI 从超买区回落至 ${rules.overbought} 及以下${supportReason}`});
     if(holding!==false)pendingSupport=latestPullback;
    }else if(entry&&holding!==true){
-    points.push({...point,kind:'entry',reason:`RSI从超卖区回升至${rules.oversold}及以上，收盘价高于上一根`});
-    holding=true;
-    pendingSupport=undefined;
+    const middle=bollinger(prices)?.middle;
+    const previousMiddle=bollinger(prices.slice(-21,-1))?.middle;
+    const reason=`RSI 从超卖区回升至 ${rules.oversold} 及以上，收盘价高于上一根`;
+    if(middle!==undefined&&previousMiddle!==undefined&&bar.close<middle&&middle<previousMiddle){
+     points.push({...point,kind:'rebound',reason:`${reason}，仍低于下行的 5 分钟 BOLL 中轨 ${middle.toFixed(3)}`});
+    }else{
+     points.push({...point,kind:'entry',reason});
+     holding=true;
+     pendingSupport=undefined;
+    }
    }
   }
 

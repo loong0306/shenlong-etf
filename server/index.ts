@@ -17,6 +17,9 @@ app.get('/api/market',async(req,res)=>{
  const mode=req.query.mode??'live';if(mode!=='live'){res.status(400).json({error:'无效数据模式'});return;}
  try{res.json(await service.market(mode));}catch{res.status(502).json({error:'行情源暂时不可用，请稍后刷新或检查网络。'});}
 });
+app.get('/api/global-market',async(_req,res)=>{
+ try{res.json(await service.globalMarket());}catch{res.status(502).json({error:'外围行情暂不可用，请稍后重试。'});}
+});
 app.get('/api/comparison/:symbol',async(req,res)=>{
  const symbol=String(req.params.symbol),date=String(req.query.date??'');
  try{validateRequest(symbol,'day');if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))){res.status(400).json({error:'无效行情日期'});return;}}catch{res.status(400).json({error:'无效ETF'});return;}

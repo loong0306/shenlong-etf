@@ -15,6 +15,7 @@ echarts.use([LineChart,BarChart,CandlestickChart,GridComponent,TooltipComponent,
 type ChartObservation = TradeObservation | DailyTradeObservation;
 const markers = {
  entry: {name:'开仓观察', label:'开', symbol:'triangle', rotation:0, offset:[0,13], position:'bottom', fill:'#d94a52', text:'#b73c43'},
+ rebound: {name:'超卖反弹', label:'弹', symbol:'circle', rotation:0, offset:[0,13], position:'bottom', fill:'#5375af', text:'#3f608f'},
  setup: {name:'形态观察', label:'形', symbol:'diamond', rotation:0, offset:[0,13], position:'bottom', fill:'#bc831e', text:'#8b5b10'},
  cooling: {name:'动能降温', label:'降', symbol:'diamond', rotation:0, offset:[0,-13], position:'top', fill:'#bc831e', text:'#8b5b10'},
  exit: {name:'减仓观察', label:'减', symbol:'triangle', rotation:180, offset:[0,-13], position:'top', fill:'#138768', text:'#087354'},
@@ -64,7 +65,7 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:
      label:{show:true,formatter:daily&&point.kind==='exit'?'卖':marker.label,position:marker.position,color:marker.text,fontSize:10},
      tooltip:{trigger:'item',formatter:()=>[
       `<b>${name}</b>`,`${time} · ${daily?'日K':'5分钟'}已收盘`,
-      `收盘参考价 ${point.price.toFixed(3)}`,rsiChange(point),point.reason,point.kind==='cooling'?null:'收盘后确认，实际成交价可能不同',
+      `收盘参考价 ${point.price.toFixed(3)}`,rsiChange(point),point.reason,point.kind==='cooling'||point.kind==='rebound'?null:'收盘后确认，实际成交价可能不同',
      ].filter(Boolean).join('<br/>')},
     };
    }),
@@ -87,6 +88,7 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:
    <Checkbox checked={showPoints} onChange={e=>setShowPoints(e.target.checked)}>买卖观察点</Checkbox>
    <span className="trade-chart-legend">
     <span className="entry-color">▲ 开仓观察</span>
+    {!daily&&<span className="rebound-color">● 超卖反弹</span>}
     <span className="exit-color">▼ {daily?'卖出观察':'减仓观察'}</span>
     <span className="setup-color">◆ {daily?'形态观察':'动能降温'}</span>
     <span>{pointCount} 个确认点</span>
@@ -101,7 +103,7 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:
     <span>{latest.reason}。{!daily&&(recent?'请结合日线趋势与仓位判断。':'此为历史触发点。')}</span>
    </>:<>
     <strong>{showPoints?dataStatus:'买卖观察点已隐藏'}</strong>
-    <span>{daily?'结合收盘价、均线与成交量确认，触发条件见下方策略。':`RSI 回升至 ${rules.oversold} 且收盘上涨时观察开仓。RSI 回落至 ${rules.overbought} 时观察动能降温，后续收盘跌破参考低点时观察减仓。`}</span>
+    <span>{daily?'结合收盘价、均线与成交量确认，触发条件见下方策略。':`RSI 从超卖区回到 ${rules.oversold} 及以上且收盘上涨时观察开仓。若收盘仍低于下行的 BOLL 中轨，标记为超卖反弹。`}</span>
    </>}
    <small>{daily?'按已收盘日 K 和图内开仓参考价演算。策略未经收益回测。':'5分钟K线收盘后确认，点位为收盘参考价，实际成交价可能不同。规则未经收益回测。'}{data.period==='minute'?'分时横轴固定至15:00，未来和缺失行情留空。':''}</small>
   </div>}
@@ -116,6 +118,7 @@ function TradeStrategyNotes({rules}:{rules:Rules}){
   <dl>
    <dt>分时／5分钟 · RSI</dt>
    <dd>已收盘的 5 分钟 RSI(14) 从低于 {rules.oversold} 回到阈值及以上且收盘上涨时观察开仓。RSI 从高于 {rules.overbought} 回到阈值及以下时标记动能降温。</dd>
+   <dd>收盘低于下行的 BOLL(20,2) 中轨时，RSI 的超卖回升记为超卖反弹，图内参考仓位继续沿用原状态。中轨方向按相邻两根已收盘 K 线判断。</dd>
    <dd>参考低点取降温前最近已确认且收盘仍守住的回踩低点。该低点不高于前一根 K 线的低点，并由后一根 K 线抬高低点确认。降温后，后续收盘跌破参考低点时标记减仓。RSI 重回超买区时取消这次等待。</dd>
    <dt>日 K · 开仓与形态</dt>
    <dd>收盘向上穿过 MA5 或 MA20 且量比大于 {breakoutVolumeRatio} 时观察开仓。量比用当日成交量除以前 {volumeDays} 个交易日日均成交量。</dd>

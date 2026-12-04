@@ -54,9 +54,17 @@ test('one position at a time: a second oversold recovery does not add another en
  assert.equal(result[0].time,bars(values)[17].time);
 });
 test('entry and exit keep alternating so each point is a position change',()=>{
- const roundTrip=bars([...decline,88,92,96,100,104,108,112,116,120,117,121,125,122,118,114,110,106,102,98,94,90,86,80,74,68,62,56,60,66,72]);
+ const roundTrip=bars([...decline,88,92,96,100,104,108,112,116,120,117,121,125,122,118,114,110,106,102,98,94,90,86,80,74,68,62,56,60,66,100]);
  const result=tradeObservations(roundTrip,DEFAULT_RULES,now);
  assert.deepEqual(result.map(p=>p.kind),['entry','cooling','exit','entry']);
+});
+
+test('an oversold rebound below the falling middle band does not open a position',()=>{
+ const history=bars([...Array.from({length:22},(_,i)=>100-i),85,80,76,72,92]);
+ const result=tradeObservations(history,DEFAULT_RULES,now);
+ assert.deepEqual(result.map(({kind,price})=>({kind,price})),[{kind:'rebound',price:85},{kind:'entry',price:92}]);
+ assert.match(result[0].reason,/下行的 5 分钟 BOLL 中轨 87\.850/);
+ assert.deepEqual(tradeObservations(history,DEFAULT_RULES,now,history[22].time),result.slice(0,1));
 });
 
 const rally=Array.from({length:16},(_,index)=>100+index);
