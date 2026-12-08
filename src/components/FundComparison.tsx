@@ -52,16 +52,43 @@ export function FundComparison({quotes,favorites,version,paused,onSelect}:{quote
   <span className="muted">点击ETF名称查看行情</span>
  </div>
  <Table<Row> size="small" rowKey="symbol" dataSource={rows} pagination={false} scroll={{x:1180}} columns={[
- {title:<ColumnTitle label="ETF" unit="名称 / 代码"/>,key:'etf',width:200,fixed:'left',render:(_,r)=><div className="comparison-etf"><Button type="link" onClick={()=>onSelect(r.symbol)}>{r.name}</Button><span>{r.code}{r.huijin!==null&&<Tag color="blue" bordered={false}>汇金历史可见</Tag>}</span></div>},
+ {title:<ColumnTitle label="ETF" unit="名称 / 代码"/>,key:'etf',width:'var(--comparison-etf-width, 178px)',fixed:'left',render:(_,r)=><div className="comparison-etf"><Button type="link" onClick={()=>onSelect(r.symbol)}>{r.name}</Button><span>{r.code}{r.huijin!==null&&<Tag color="blue" bordered={false}>汇金历史可见</Tag>}</span></div>},
  {title:'跟踪指数',dataIndex:'category',width:78,render:value=><span className="comparison-category">{value}</span>},
  {title:<ColumnTitle label="规模" unit="亿元" hint="腾讯行情现价×行情总份额，非净值口径资产规模；份额字段可能滞后，勿与交易所日度份额混用。"/>,width:84,align:'right',render:(_,r)=><span className="mono">{yi(r.scale)}</span>},
  {title:<ColumnTitle label="成交额" unit="亿元"/>,width:94,align:'right',render:(_,r)=><Tooltip title={`行情时间：${dateTime(r.q?.time)}`}><b className="mono">{yi(r.amount)}</b></Tooltip>},
  {title:<ColumnTitle label="同时点倍数" unit="相对历史同期" hint="当前成交额 ÷（历史日均成交额 × 同时刻历史平均已完成比例）。以完整5分钟成交额汇总日基准，时点间线性插值。"/>,width:145,align:'right',render:(_,r)=><Tooltip title={r.base?`实际${r.base.sampleCount}个完整样本：${r.base.dates.at(-1)} 至 ${r.base.dates[0]}；可能不连续。`:'历史基准待加载或不可用'}><div className="comparison-number"><b className={`comparison-ratio ${r.ratio!==null&&r.ratio>1?'is-active':''}`}>{r.ratio===null?'—':r.ratio.toFixed(2)+'×'}</b><small>日均 {r.amount!==null&&r.base?.dailyMean?(r.amount/r.base.dailyMean).toFixed(2)+'×':'—'} · {r.base?.sampleCount??0}/20日</small></div></Tooltip>},
  {title:<ColumnTitle label="主动净买入" unit="亿元 · 估算" hint="估算=(外盘−内盘)/(外盘+内盘)×成交额。非资金净流入、非申赎、不能识别机构身份。"/>,width:113,align:'right',render:(_,r)=><b className={`mono ${tone(r.net)}`}>{r.net!=null&&r.net>0?'+':''}{yi(r.net)}</b>},
  {title:<ColumnTitle label="涨跌幅" unit="%"/>,width:89,align:'right',render:(_,r)=><b className={`mono ${tone(r.q?.changePct)}`}>{pct(r.q?.changePct)}</b>},
- {title:<ColumnTitle label="份额" unit="亿份" hint="沪深交易所日度清算后总份额，按实际统计日期展示；并非腾讯盘中份额变化，更非汇金买卖。"/>,width:150,align:'right',render:(_,r)=><Tooltip title={r.shares?.points[0]?`交易所统计日：${r.shares.points[0].date}${r.shares.change!=null?`；较 ${r.shares.points[1]?.date} 变化 ${r.shares.change>0?'+':''}${yi(r.shares.change)} 亿份`:''}`:'日度份额待获取'}><div className="comparison-number"><b>{yi(r.shares?.points[0]?.shares)}</b><small>{r.shares?.points[0]?.date.slice(5)??'待获取'}{r.shares?.change!=null&&<> · <span className={tone(r.shares.change)}>{r.shares.change>0?'+':''}{yi(r.shares.change)}亿</span></>}</small></div></Tooltip>},
- {title:<ColumnTitle label="近30日成交" unit="含当前行情日"/>,width:125,align:'center',render:(_,r)=>{const bars=[...(r.base?.history??[]).slice(-29),...(r.amount!==null&&r.q?[{date:r.q.time.slice(0,10),amount:r.amount}]:[])];const max=Math.max(...bars.map(b=>b.amount),1);return r.base?.history.length&&bars.length?<svg width="100" height="38" role="img" aria-label={`${r.name}最近${bars.length}个可用日成交额`} viewBox="0 0 130 38">{bars.map((b,i)=><rect key={b.date} x={i*130/bars.length} y={35-b.amount/max*31} width={Math.max(1,130/bars.length-1)} height={Math.max(1,b.amount/max*31)} fill={i===bars.length-1&&b.date===r.q?.time.slice(0,10)?'#e86569':'#cfd7e3'}><title>{b.date}：{yi(b.amount)}亿元</title></rect>)}</svg>:<span className="muted">待获取</span>;}},
- {title:<ColumnTitle label="最新价" unit="元"/>,key:'price',className:'comparison-latest-price',width:92,align:'right',render:(_,r)=><b className={`mono ${tone(r.q?.changePct)}`}>{price(r.q?.price)}</b>},
+ {title:<ColumnTitle label="份额" unit="亿份" hint="沪深交易所日度清算后总份额，按实际统计日期展示；并非腾讯盘中份额变化，更非汇金买卖。"/>,width:140,align:'right',className:'comparison-shares',render:(_,r)=>{
+  const latest=r.shares?.points[0],previous=r.shares?.points[1],change=r.shares?.change;
+  const changeLabel=change==null?'':`${change>0?'+':''}${yi(change)}`;
+  const hint=latest?`交易所统计日：${latest.date}${changeLabel?`；较 ${previous?.date} 变化 ${changeLabel} 亿份`:''}`:'日度份额待获取';
+  return <Tooltip title={hint}>
+   <div className="comparison-number">
+    <b>{yi(latest?.shares)}</b>
+    <small className="comparison-share-detail">
+     <span>{latest?.date.slice(5)??'待获取'}</span>
+     {changeLabel&&<span className={tone(change)}>{changeLabel}亿</span>}
+    </small>
+   </div>
+  </Tooltip>;
+ }},
+ {title:<ColumnTitle label="近30日成交" unit="含当前行情日"/>,width:186,align:'center',className:'comparison-turnover',render:(_,r)=>{
+  if(!r.base?.history.length)return <span className="muted">待获取</span>;
+  const currentDate=r.q?.time.slice(0,10);
+  const bars=[...r.base.history.slice(-29),...(r.amount!==null&&currentDate?[{date:currentDate,amount:r.amount}]:[])];
+  const max=Math.max(...bars.map(b=>b.amount),1);
+  const step=184/bars.length;
+  return <svg className="comparison-turnover-chart" height="38" role="img" aria-label={`${r.name}最近${bars.length}个可用日成交额`} viewBox="0 0 184 38" preserveAspectRatio="none">
+   {bars.map((bar,i)=>{
+    const height=Math.max(1,bar.amount/max*32);
+    return <rect key={bar.date} x={i*step} y={35-height} width={step-1.5} height={height} fill={bar.date===currentDate?'#cc4c59':'#8c9db6'}>
+     <title>{bar.date}：{yi(bar.amount)}亿元</title>
+    </rect>;
+   })}
+  </svg>;
+ }},
+ {title:<ColumnTitle label="最新价" unit="元"/>,key:'price',className:'comparison-latest-price',width:77,align:'right',render:(_,r)=><b className={`mono ${tone(r.q?.changePct)}`}>{price(r.q?.price)}</b>},
  ]}/>
  <div className="comparison-footer"><span>共 {rows.length} 只 ETF · 点击名称查看行情</span><span>主动净买入为估算 · 汇金标记为历史披露</span></div>
  {failures&&<div className="comparison-source-status" role="status">{failures}</div>}

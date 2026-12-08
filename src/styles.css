@@ -42,12 +42,14 @@
 .comparison-number{display:flex;flex-direction:column;align-items:flex-end;gap:7px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .comparison-number b{font-size:13px}
 .comparison-number small{font-size:10px;line-height:1.4;color:#93a0b2}
+.comparison-panel .ant-table-cell.comparison-shares{padding-inline:8px}
+.comparison-share-detail{display:flex;max-width:100%;flex-wrap:wrap;justify-content:flex-end;gap:2px 5px}
 .comparison-ratio{padding:2px 7px;background:#f2f5f9;border-radius:4px;color:#596b85;line-height:1.5}
 .comparison-ratio.is-active{background:#fff0f0;color:var(--up)}
 .comparison-panel .comparison-latest-price{padding-right:22px}
 .comparison-panel .comparison-latest-price b{font-size:15px;font-weight:600}
 .comparison-panel .ant-table-cell:first-child{padding-left:22px}
-.comparison-panel svg{display:block;margin-inline:auto;max-width:100%}
+.comparison-turnover-chart{display:block;width:100%;max-width:184px;margin-inline:auto}
 .comparison-footer{padding:15px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:10px;line-height:1.7;color:#92a0b3}
 .comparison-source-status{padding:0 22px 16px;color:#ad792a;font-size:11px;line-height:1.8}
 .comparison-notes{border-top:1px solid #edf0f5;background:#fafbfd;padding:0 22px}
@@ -57,6 +59,11 @@
 .comparison-notes>div{padding:0 0 14px 17px;max-width:1000px}
 .comparison-notes p{font-size:11px;line-height:1.9;color:#8796aa;margin:4px 0 8px}
 @media(max-width:640px){.comparison-panel .panel-header{padding:15px;gap:8px}.comparison-panel .panel-header h3{font-size:13px}.comparison-timestamp{font-size:10px}.comparison-controls{padding:15px;gap:10px}.comparison-controls>.ant-select:first-child{width:calc(58% - 5px)!important}.comparison-controls>.ant-select:nth-child(2){width:calc(42% - 5px)!important}.comparison-search{width:100%;flex-basis:100%;min-width:0}.comparison-panel .ant-table-cell:first-child{padding-left:15px}.comparison-footer{padding:13px 15px;gap:5px}.comparison-notes{padding-inline:15px}.comparison-source-status{padding-inline:15px}}
+@media(max-width:640px){
+ .comparison-panel{--comparison-etf-width:clamp(130px, calc(100vw - 186px), 178px)}
+ .comparison-etf>span{flex-wrap:wrap;row-gap:4px}
+ .comparison-turnover-chart{max-width:132px}
+}
 
 .trade-chart-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 20px 0;flex-wrap:wrap}.trade-chart-toolbar .ant-checkbox-wrapper{font-size:11px;color:#66768b}.trade-chart-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:10px;color:#8b97a9}.entry-color{color:#b73c43}.exit-color{color:#087354}.trade-observation{margin:0 18px 14px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;background:#f6f8fc;border:1px solid #e9edf4;border-radius:6px;font-size:11px;line-height:1.7;color:#718095}.trade-observation strong{font-weight:550;color:#50637e}.trade-observation.entry{background:#fff8f7;border-color:#f5dfdf}.trade-observation.entry strong{color:#b73c43}.trade-observation.exit{background:#f3faf7;border-color:#daeee5}.trade-observation.exit strong{color:#087354}.trade-observation small{font-size:10px;color:#8592a5}@media(max-width:600px){.trade-chart-toolbar{padding-inline:12px}.trade-chart-legend{gap:10px}.trade-observation{margin-inline:10px;padding:10px}.trade-observation span{overflow-wrap:anywhere}}
 .setup-color,.trade-observation:is(.setup,.cooling) strong{color:#8b5b10}
