@@ -38,7 +38,7 @@
     "node": ">=22.12.0"
   },
   "license": "MIT",
-  "description": "神龙ETF：中国宽基ETF公开行情、成交对比、日度份额与技术提醒看板",
+  "description": "神龙ETF：沪深上市ETF公开行情、成交对比、日度份额与技术提醒看板",
   "repository": {
     "type": "git",
     "url": "https://github.com/loong0306/shenlong-etf.git"

@@ -8,7 +8,7 @@ const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.goto('http://127.0.0.1:5173/',{waitUntil:'networkidle'});
 await page.getByRole('row',{name:'选择沪深300ETF华泰柏瑞'}).waitFor();
 await page.locator('canvas').first().waitFor({timeout:20000});
-assert.equal(await page.locator('.watch-panel .ant-table-row').count(),8);
+assert.equal(await page.locator('.watch-panel .ant-table-row').count(),10);
 await page.screenshot({path:'artifacts/desktop-live.png',fullPage:true});
 console.log('INITIAL',JSON.stringify({title:await page.title(),rows:await page.locator('.watch-panel .ant-table-row').count(),canvas:await page.locator('canvas').count(),bodyOverflow:await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),errors}));
 await page.getByRole('textbox',{name:'搜索ETF'}).fill('创业板');

@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {Button,Select,Table,Tag,Tooltip} from 'antd';
 import {InfoCircleOutlined,SwapOutlined} from '@ant-design/icons';
-import {ETFS} from '../../shared/catalog.ts';
+import {ETFS,ETF_CATEGORIES} from '../../shared/catalog.ts';
 import type {Quote,ShareData,HolderData} from '../../shared/types.ts';
 import {activeNetBuy,sameTimeRatio,type ComparisonBaseline} from '../../shared/comparison.ts';
 import {getJson} from '../useData.ts';
@@ -47,13 +47,13 @@ export function FundComparison({quotes,favorites,version,paused,onSelect}:{quote
  <div className="panel-header"><h3><SwapOutlined/> ETF 资金与成交对比 <span className="count-chip">{rows.length}</span></h3><span className="comparison-timestamp">{paused?'已暂停 · ':''}最新行情 {dateTime(latest)}</span></div>
  <div className="comparison-controls">
   <Select aria-label="资金对比排序" value={sort} onChange={setSort} style={{width:215}} options={[{value:'huijin',label:'汇金历史持有 → 规模优先'},{value:'scale',label:'规模优先'},{value:'amount',label:'成交额优先'},{value:'ratio',label:'同时点倍数优先'},{value:'net',label:'主动净买入估算优先'}]}/>
-  <Select aria-label="资金对比范围" value={scope} onChange={setScope} style={{width:155}} options={['全部','我的关注','汇金历史可见','沪深300','创业板','上证50','中证500'].map(value=>({value,label:value}))}/>
+  <Select aria-label="资金对比范围" value={scope} onChange={setScope} style={{width:155}} options={['全部','我的关注','汇金历史可见',...ETF_CATEGORIES].map(value=>({value,label:value}))}/>
   <Select aria-label="搜索资金对比ETF" placeholder="选择 ETF / 代码 / 指数" value={search||undefined} onChange={value=>setSearch(value??'')} allowClear showSearch optionFilterProp="label" className="comparison-search" popupMatchSelectWidth={320} options={ETFS.map(etf=>({value:etf.code,label:`${etf.code} ${etf.name} · ${etf.category}`}))} notFoundContent="没有匹配的 ETF"/>
   <span className="muted">点击ETF名称查看行情</span>
  </div>
  <Table<Row> size="small" rowKey="symbol" dataSource={rows} pagination={false} scroll={{x:1180}} columns={[
  {title:<ColumnTitle label="ETF" unit="名称 / 代码"/>,key:'etf',width:200,fixed:'left',render:(_,r)=><div className="comparison-etf"><Button type="link" onClick={()=>onSelect(r.symbol)}>{r.name}</Button><span>{r.code}{r.huijin!==null&&<Tag color="blue" bordered={false}>汇金历史可见</Tag>}</span></div>},
- {title:<ColumnTitle label="跟踪指数" unit="宽基分类"/>,dataIndex:'category',width:78,render:value=><span className="comparison-category">{value}</span>},
+ {title:'跟踪指数',dataIndex:'category',width:78,render:value=><span className="comparison-category">{value}</span>},
  {title:<ColumnTitle label="规模" unit="亿元" hint="腾讯行情现价×行情总份额，非净值口径资产规模；份额字段可能滞后，勿与交易所日度份额混用。"/>,width:84,align:'right',render:(_,r)=><span className="mono">{yi(r.scale)}</span>},
  {title:<ColumnTitle label="成交额" unit="亿元"/>,width:94,align:'right',render:(_,r)=><Tooltip title={`行情时间：${dateTime(r.q?.time)}`}><b className="mono">{yi(r.amount)}</b></Tooltip>},
  {title:<ColumnTitle label="同时点倍数" unit="相对历史同期" hint="当前成交额 ÷（历史日均成交额 × 同时刻历史平均已完成比例）。以完整5分钟成交额汇总日基准，时点间线性插值。"/>,width:145,align:'right',render:(_,r)=><Tooltip title={r.base?`实际${r.base.sampleCount}个完整样本：${r.base.dates.at(-1)} 至 ${r.base.dates[0]}；可能不连续。`:'历史基准待加载或不可用'}><div className="comparison-number"><b className={`comparison-ratio ${r.ratio!==null&&r.ratio>1?'is-active':''}`}>{r.ratio===null?'—':r.ratio.toFixed(2)+'×'}</b><small>日均 {r.amount!==null&&r.base?.dailyMean?(r.amount/r.base.dailyMean).toFixed(2)+'×':'—'} · {r.base?.sampleCount??0}/20日</small></div></Tooltip>},
