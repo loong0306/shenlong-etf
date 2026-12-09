@@ -5,13 +5,14 @@ export async function getJson<T>(url:string,signal?:AbortSignal):Promise<T>{
  const response=await fetch(url,{signal:signal??AbortSignal.timeout(15000)});
  const body=await response.json();if(!response.ok)throw new Error(body.error??'请求失败');return body as T;
 }
-export function useData<T>(url:string,interval:number,enabled=true){
+export function useData<T>(url:string|null,interval:number,enabled=true){
  const [entry,setEntry]=useState<{url:string;data:T}|null>(null),[failure,setFailure]=useState<{url:string;error:string}|null>(null),[loading,setLoading]=useState(true),[version,setVersion]=useState(0);
  const enabledRef=useRef(enabled),previousEnabled=useRef(enabled);enabledRef.current=enabled;
  const previousRequest=useRef<string|null>(null);
  const reload=useCallback(()=>setVersion(v=>v+1),[]);
  useEffect(()=>{if(enabled&&!previousEnabled.current)reload();previousEnabled.current=enabled;},[enabled,reload]);
  useEffect(()=>{
+  if(!url){previousRequest.current=null;setLoading(false);return;}
   let alive=true,timer:ReturnType<typeof setTimeout>;const controller=new AbortController();setLoading(true);
   const run=async(initial=false)=>{
    if(!initial&&!enabledRef.current)return;

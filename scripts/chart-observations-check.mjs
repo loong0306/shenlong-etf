@@ -15,7 +15,11 @@ const dailyCandles=[...Array(20).fill(4),4.06,4.05,3.99].map((close,i)=>({
  time:`2026-10-${String(i+1).padStart(2,'0')}`,open:close,close,high:close+.005,low:close-.005,
  volume:i===20?16000:i===21?8000:10000,amount:null,
 }));
-const minutes=Array.from({length:282},(_,i)=>570+i).filter(m=>m<=690||m>=780).map((m,i)=>({time:stamp(m),open:4,close:4+Math.sin(i/12)*.004,high:4.01,low:3.99,volume:1000,amount:4000,average:4}));
+const minuteBar=(m,i)=>({time:stamp(m),open:4,close:4+Math.sin(i/12)*.004,high:4.01,low:3.99,volume:1000,amount:4000,average:4});
+const minutes=Array.from({length:282},(_,i)=>570+i).filter(m=>m<=690||m>=780).map(minuteBar);
+const momentumBar={time:stamp(890),open:4,close:4.01,high:4.01,low:4,volume:1000,amount:4010,average:4};
+const chinextMinutes=[...minutes,...Array.from({length:40},(_,i)=>i+852).map((m,i)=>m===890?momentumBar:minuteBar(m,minutes.length+i))];
+let momentumState='waiting';
 const envelope={mode:'live',source:'受控图表测试数据',sourceUrl:'https://example.com',fetchedAt:new Date(now).toISOString(),warnings:[]};
 fs.mkdirSync('artifacts',{recursive:true});
 const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
@@ -25,9 +29,16 @@ await page.clock.install({time:new Date(now)});
 await page.route('**/api/**',async route=>{
  const url=new URL(route.request().url()),symbol=url.pathname.split('/').at(-1);
  if(url.pathname==='/api/market')return route.fulfill({json:{...envelope,quotes:quoteSamples().map(q=>({...q,time:new Date(now).toISOString()}))}});
+ if(url.pathname==='/api/chinext-momentum'){
+  const date='2026-11-11';
+  return route.fulfill({json:momentumState==='waiting'?{date,state:'waiting'}:{
+   date,state:'evaluated',time:momentumBar.time,price:momentumBar.close,baselineDate:'2026-10-09',
+   returns:momentumState==='triggered'?[1.25,.55,-.35]:[.55,1.25,-.35],triggered:momentumState==='triggered',
+  }});
+ }
  if(url.pathname.startsWith('/api/chart/')){
   const period=url.searchParams.get('period');
-  const bars=period==='minute'?minutes:period==='day'
+  const bars=period==='minute'?(symbol==='sz159915'&&momentumState!=='waiting'?chinextMinutes:minutes):period==='day'
    ?(symbol==='sh510300'?dailyCandles:dailyCandles.slice(0,20))
    :(symbol==='sh510300'?candles:candles.map(b=>({...b,close:4})));
   return route.fulfill({json:{...envelope,symbol,period,bars,rsi:50,bands:null,indicatorTime:bars.at(-1).time}});
@@ -104,6 +115,7 @@ try{
  await page.locator('.chart-controls').getByText('分时',{exact:true}).click();
  await waitForChart(/创业板ETF易方达.*完整交易时间/);
  assert.equal((await chartState()).points.length,0);
+ await page.getByText('14:50 近月强弱 · 等待 14:50 行情确认',{exact:true}).waitFor();
  await page.getByRole('row',{name:'选择沪深300ETF华泰柏瑞'}).click();
  await waitForChart(/沪深300ETF华泰柏瑞.*完整交易时间/);
  await page.clock.fastForward(8*60000);
@@ -119,6 +131,34 @@ try{
  assert.equal((await chartState()).points.length,3);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await page.locator('.chart-panel').screenshot({path:'artifacts/chart-mobile-daily-observations.png'});
+
+ await page.setViewportSize({width:1512,height:1080});
+ await page.clock.setSystemTime(new Date(stamp(892)));
+ momentumState='triggered';
+ await page.getByRole('row',{name:'选择创业板ETF易方达'}).click();
+ await page.locator('.chart-controls').getByText('分时',{exact:true}).click();
+ await page.getByText('14:50 近月强弱 · 创业板领涨，条件成立',{exact:true}).waitFor();
+ await waitForChart(/创业板ETF易方达.*1个买卖观察点/);
+ const momentum=(await chartState()).points;
+ assert.deepEqual(momentum.map(p=>[p.name,...p.coord]),[['14:50 近月领涨','14:50',4.01]]);
+ await page.locator('.price-chart').scrollIntoViewIfNeeded();
+ const momentumPosition=await markerPosition();
+ await page.mouse.move(momentumPosition.x,momentumPosition.y);
+ await page.locator('.price-chart').getByText('基准收盘日 2026-10-09').waitFor({timeout:5000});
+ await page.locator('.chart-panel').screenshot({path:'artifacts/chart-chinext-momentum.png'});
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.getByRole('checkbox',{name:'买卖观察点'}).uncheck();
+ assert.equal((await chartState()).points.length,0);
+ await page.getByRole('checkbox',{name:'买卖观察点'}).check();
+ momentumState='below';
+ await page.clock.fastForward(61000);
+ await page.getByText('14:50 近月强弱 · 条件未满足',{exact:true}).waitFor();
+ assert.equal((await chartState()).points.length,0);
+ await page.locator('.chart-controls').getByText('5分钟',{exact:true}).click();
+ await waitForChart(/创业板ETF易方达.*38条数据/);
+ assert.equal(await page.locator('.momentum-observation').count(),0);
+ console.log('PASS 159915 momentum waits for 14:50, plots only qualifying comparisons, and stays on the minute chart');
  assert.deepEqual(errors,[]);
  console.log('PASS mobile full axis and markers; no horizontal page overflow or runtime errors');
 }catch(error){console.log('BROWSER_DIAGNOSTIC',JSON.stringify({errors,body:(await page.locator('body').innerText()).slice(0,2000)}));await page.screenshot({path:'artifacts/chart-check-failure.png',fullPage:true});throw error;}finally{await browser.close();}

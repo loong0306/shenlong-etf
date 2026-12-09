@@ -7,6 +7,7 @@ import {Checkbox,Empty,Spin} from 'antd';
 import type {ChartData,Quote,Rules} from '../../shared/types.ts';
 import {bandSeries,isFresh} from '../../shared/indicators.ts';
 import {minuteSession,shanghaiMinute} from '../../shared/chartTimeline.ts';
+import {CHINEXT_MOMENTUM_INSTRUMENTS,CHINEXT_MOMENTUM_SYMBOL,CHINEXT_MOMENTUM_THRESHOLD,CHINEXT_MOMENTUM_TIME,type ChinextMomentum} from '../../shared/chinextMomentum.ts';
 import {tradeObservations,type TradeObservation} from '../../shared/tradeObservations.ts';
 import {DAILY_TRADE_RULES,dailyTradeObservations,type DailyTradeObservation} from '../../shared/dailyTradeObservations.ts';
 
@@ -20,6 +21,9 @@ const markers = {
  cooling: {name:'动能降温', label:'降', symbol:'diamond', rotation:0, offset:[0,-13], position:'top', fill:'#bc831e', text:'#8b5b10'},
  exit: {name:'减仓观察', label:'减', symbol:'triangle', rotation:180, offset:[0,-13], position:'top', fill:'#138768', text:'#087354'},
 };
+const momentumName='14:50 近月领涨';
+const momentumColor='#6947a8';
+const momentumPct=(value:number)=>`${value>0?'+':''}${value.toFixed(3)}%`;
 
 function observationName(point: ChartObservation, daily: boolean) {
  return daily && point.kind==='exit' ? '卖出观察' : markers[point.kind].name;
@@ -29,12 +33,17 @@ function rsiChange(point: ChartObservation) {
  return 'rsi' in point ? `RSI ${point.previousRsi.toFixed(1)} → ${point.rsi.toFixed(1)}` : null;
 }
 
-export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:ChartData|null;technical?:ChartData;quote?:Quote;loading:boolean;bands:boolean;rules:Rules;now:number}){
+export function PriceChart({data,technical,quote,loading,bands,rules,now,momentum,momentumError}:{data:ChartData|null;technical?:ChartData;quote?:Quote;loading:boolean;bands:boolean;rules:Rules;now:number;momentum:ChinextMomentum|null;momentumError:string}){
  const ref=useRef<HTMLDivElement>(null);
  const [showPoints,setShowPoints]=useState(true);
  const daily=data?.period==='day';
  const validTechnical=!daily&&technical?.symbol===data?.symbol&&technical?.period==='m5'?technical:undefined;
  const session=useMemo(()=>minuteSession(data?.period==='minute'?data.bars:[]),[data]);
+ const showMomentum=data?.period==='minute'&&data.symbol===CHINEXT_MOMENTUM_SYMBOL;
+ const sessionMomentum=showMomentum&&momentum?.date===session.date?momentum:null;
+ const comparison=sessionMomentum?.state==='evaluated'?sessionMomentum:null;
+ const snapshot=session.bars[session.times.indexOf(CHINEXT_MOMENTUM_TIME)];
+ const momentumPoint=comparison?.triggered&&snapshot?.close===comparison.price?comparison:null;
  const visiblePoints=useMemo<ChartObservation[]>(()=>{
   if(!data)return [];
   if(data.period==='day')return dailyTradeObservations(data.bars,Date.now(),data.indicatorTime);
@@ -70,19 +79,33 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:
     };
    }),
   };
+  if(showPoints&&momentumPoint){
+   priceSeries.markPoint??={symbolSize:14,data:[]};
+   priceSeries.markPoint.data.push({
+    name:momentumName,coord:[CHINEXT_MOMENTUM_TIME,momentumPoint.price],value:momentumPoint.price,
+    symbol:'roundRect',symbolSize:13,symbolOffset:[0,0],
+    itemStyle:{color:momentumColor,borderColor:'#fff',borderWidth:1},
+    label:{show:true,formatter:'强',position:'inside',color:'#fff',fontSize:9},
+    tooltip:{trigger:'item',formatter:()=>[
+     `<b>${momentumName}</b>`,`${shanghaiMinute(momentumPoint.time)} · 参考价 ${momentumPoint.price.toFixed(3)}`,
+     ...CHINEXT_MOMENTUM_INSTRUMENTS.map(({name},index)=>`${name} ${momentumPct(momentumPoint.returns[index])}`),
+     `基准收盘日 ${momentumPoint.baselineDate}`,
+    ].join('<br/>')},
+   });
+  }
   const series:any[]=[priceSeries,{name:'成交量（份）',type:'bar',xAxisIndex:1,yAxisIndex:1,data:bars.map(b=>b?{value:b.volume,itemStyle:{color:b.close>=b.open?'rgba(237,91,91,.55)':'rgba(26,167,132,.55)'}}:null)}];
   if(minute)series.push(line('成交均价',bars.map(b=>b?.average??null),'#e5ad43'));
   else if(bands)series.push(line('BOLL 上轨',bandValues.map(b=>b?.upper??null),'#ad91de',true),line('BOLL 中轨',bandValues.map(b=>b?.middle??null),'#e5ad43'),line('BOLL 下轨',bandValues.map(b=>b?.lower??null),'#ad91de',true));
   chart.setOption({animation:false,textStyle:{fontFamily:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',fontSize:11,color:'#8b94a6'},grid:[{left:64,right:32,top:32,height:'55%'},{left:64,right:32,top:'72%',height:'15%'}],tooltip:{trigger:'axis',axisPointer:{type:'cross'},backgroundColor:'rgba(255,255,255,.97)',borderColor:'#e9edf3',textStyle:{color:'#35425a',fontSize:12},confine:true},axisPointer:{link:[{xAxisIndex:'all'}]},xAxis:[{type:'category',data:labels,boundaryGap:!minute,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{show:false}},{type:'category',data:labels,boundaryGap:!minute,gridIndex:1,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{color:'#98a1af',formatter:(v:string,index:number)=>minute?(index===120?'11:30 / 13:00':v):data.period==='day'?v.slice(5):v.slice(-5),interval:minute?(index:number)=>[0,60,120,181,241].includes(index):'auto',showMinLabel:true,showMaxLabel:true,hideOverlap:true}}],yAxis:[{scale:true,splitNumber:4,axisLabel:{formatter:(v:number)=>v.toFixed(3)},splitLine:{lineStyle:{color:'#f0f2f6',type:'dashed'}},axisLine:{show:false}},{scale:true,gridIndex:1,splitNumber:2,axisLabel:{formatter:(v:number)=>`${(v/10000).toFixed(0)}万`},splitLine:{show:false}}],dataZoom:minute?[]:[{type:'inside',xAxisIndex:[0,1],start:Math.max(0,100-80/bars.length*100),end:100}],series});
   const observer=new ResizeObserver(()=>chart.resize());observer.observe(ref.current);
   return()=>{observer.disconnect();chart.dispose();};
- },[data,session,quote?.previousClose,bands,showPoints,visiblePoints,daily]);
- const pointCount=showPoints?visiblePoints.length:0;
+ },[data,session,quote?.previousClose,bands,showPoints,visiblePoints,daily,momentumPoint]);
+ const pointCount=showPoints?visiblePoints.length+Number(Boolean(momentumPoint)):0;
  const insufficient=validTechnical&&validTechnical.rsi===null;
  const latestRsi=latest?rsiChange(latest):null;
  const dataStatus=daily
   ?(data.indicatorTime?'暂无确认的日线观察点':'已收盘日线暂未就绪')
-  :(!validTechnical?'5分钟数据暂未就绪':insufficient?'5分钟样本不足':'暂无确认的买卖观察点');
+  :(!validTechnical?'5分钟数据暂未就绪':insufficient?'5分钟样本不足':showMomentum?'暂无确认的 RSI 观察点':'暂无确认的买卖观察点');
  return <div className="chart-wrapper">
   <div className="trade-chart-toolbar">
    <Checkbox checked={showPoints} onChange={e=>setShowPoints(e.target.checked)}>买卖观察点</Checkbox>
@@ -91,6 +114,7 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:
     {!daily&&<span className="rebound-color">● 超卖反弹</span>}
     <span className="exit-color">▼ {daily?'卖出观察':'减仓观察'}</span>
     <span className="setup-color">◆ {daily?'形态观察':'动能降温'}</span>
+    {showMomentum&&<span className="momentum-color">■ {momentumName}</span>}
     <span>{pointCount} 个确认点</span>
    </span>
   </div>
@@ -107,11 +131,19 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now}:{data:
    </>}
    <small>{daily?'按已收盘日 K 和图内开仓参考价演算。策略未经收益回测。':'5分钟K线收盘后确认，点位为收盘参考价，实际成交价可能不同。规则未经收益回测。'}{data.period==='minute'?'分时横轴固定至15:00，未来和缺失行情留空。':''}</small>
   </div>}
-  <TradeStrategyNotes rules={rules}/>
+  {showPoints&&showMomentum&&<div className={`trade-observation momentum-observation${momentumPoint?' momentum-triggered':''}`} role="status">
+   <strong>14:50 近月强弱 · {comparison?(comparison.triggered?'创业板领涨，条件成立':'条件未满足')
+    :momentumError||sessionMomentum?.state==='unavailable'?'比较行情暂不可用':'等待 14:50 行情确认'}</strong>
+   {comparison&&<>
+    <div className="momentum-returns">{CHINEXT_MOMENTUM_INSTRUMENTS.map(({name,symbol},index)=><span key={symbol}>{name} <b>{momentumPct(comparison.returns[index])}</b></span>)}</div>
+    <small>{comparison.date} 14:50（北京时间） · 基准收盘日 {comparison.baselineDate}</small>
+   </>}
+  </div>}
+  <TradeStrategyNotes rules={rules} showMomentum={showMomentum}/>
  </div>;
 }
 
-function TradeStrategyNotes({rules}:{rules:Rules}){
+function TradeStrategyNotes({rules,showMomentum}:{rules:Rules;showMomentum:boolean}){
  const {volumeDays,breakoutVolumeRatio,profitActivation,profitExit,stopLoss}=DAILY_TRADE_RULES;
  return <details className="trade-strategy-details">
   <summary>买卖点策略</summary>
@@ -120,6 +152,11 @@ function TradeStrategyNotes({rules}:{rules:Rules}){
    <dd>已收盘的 5 分钟 RSI(14) 从低于 {rules.oversold} 回到阈值及以上且收盘上涨时观察开仓。RSI 从高于 {rules.overbought} 回到阈值及以下时标记动能降温。</dd>
    <dd>收盘低于下行的 BOLL(20,2) 中轨时，RSI 的超卖回升记为超卖反弹，图内参考仓位继续沿用原状态。中轨方向按相邻两根已收盘 K 线判断。</dd>
    <dd>参考低点取降温前最近已确认且收盘仍守住的回踩低点。该低点不高于前一根 K 线的低点，并由后一根 K 线抬高低点确认。降温后，后续收盘跌破参考低点时标记减仓。RSI 重回超买区时取消这次等待。</dd>
+   {showMomentum&&<>
+    <dt>创业板 ETF 分时 · 14:50 近月强弱</dt>
+    <dd>用北京时间 14:50 的分时成交价比较创业板 ETF（159915）、国泰纳指 ETF（513100）和上证指数（000001）的近月涨幅。基准取上月同日或之前最近的交易日收盘价，月底按上月最后一日对齐。ETF 历史收盘价取前复权口径。</dd>
+    <dd>159915 涨幅严格高于另外两项且大于 {CHINEXT_MOMENTUM_THRESHOLD}% 时标记领涨。行情缺失时跳过当次判断。</dd>
+   </>}
    <dt>日 K · 开仓与形态</dt>
    <dd>收盘向上穿过 MA5 或 MA20 且量比大于 {breakoutVolumeRatio} 时观察开仓。量比用当日成交量除以前 {volumeDays} 个交易日日均成交量。</dd>
    <dd>MA20 放量突破后，首次收盘回落但守住 MA20、量比低于 1 且成交量少于突破日时，标记缩量回踩。</dd>

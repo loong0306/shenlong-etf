@@ -70,6 +70,9 @@
 .trade-observation:is(.setup,.cooling){background:#fffaf0;border-color:#f0e4cd}
 .rebound-color,.trade-observation.rebound strong{color:#3f608f}
 .trade-observation.rebound{background:#f4f7fd;border-color:#dfe8f5}
+.momentum-color,.trade-observation.momentum-triggered strong{color:#6947a8}
+.trade-observation.momentum-triggered{background:#f8f5fd;border-color:#eadff6}
+.momentum-returns{display:flex;gap:4px 16px;flex-wrap:wrap}
 
 .global-market-panel{margin-bottom:20px}
 .global-market-caption,.global-market-status,.global-market-source{font-size:11px;color:#65758a}

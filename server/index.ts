@@ -20,6 +20,9 @@ app.get('/api/market',async(req,res)=>{
 app.get('/api/global-market',async(_req,res)=>{
  try{res.json(await service.globalMarket());}catch{res.status(502).json({error:'外围行情暂不可用，请稍后重试。'});}
 });
+app.get('/api/chinext-momentum',async(_req,res)=>{
+ try{res.json(await service.chinextMomentum());}catch{res.status(502).json({error:'近月比较行情暂不可用'});}
+});
 app.get('/api/comparison/:symbol',async(req,res)=>{
  const symbol=String(req.params.symbol),date=String(req.query.date??'');
  try{validateRequest(symbol,'day');if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))){res.status(400).json({error:'无效行情日期'});return;}}catch{res.status(400).json({error:'无效ETF'});return;}

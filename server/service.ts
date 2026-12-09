@@ -1,5 +1,7 @@
 import {HOLDER_HISTORY_NOTE} from '../shared/disclosure.ts';
 import {ETFS,INSTRUMENTS,findEtf} from '../shared/catalog.ts';
+import {minuteSession,shanghaiMinute} from '../shared/chartTimeline.ts';
+import {CHINEXT_MOMENTUM_INSTRUMENTS,CHINEXT_MOMENTUM_SYMBOL,CHINEXT_MOMENTUM_TIME,evaluateChinextMomentum,type ChinextMomentum} from '../shared/chinextMomentum.ts';
 import {GLOBAL_INSTRUMENTS,GLOBAL_MARKET_REFRESH_MS,type GlobalMarket} from '../shared/globalMarket.ts';
 import {bollinger,rsi,closedBars} from '../shared/indicators.ts';
 import type {Mode,Period,MarketData,ChartData,HolderData,Envelope} from '../shared/types.ts';
@@ -11,13 +13,23 @@ export function validateRequest(symbol:string,period:string,mode:string='live'):
 }
 export function createService(fetchText:(url:string,encoding?:string)=>Promise<string>){
  const cache=new Map<string,{until:number;value:unknown}>();const pending=new Map<string,Promise<any>>();
- async function cached<T>(key:string,ttl:number,fn:()=>Promise<T>):Promise<T>{
+ async function cached<T>(key:string,ttl:number|((value:T)=>number),fn:()=>Promise<T>):Promise<T>{
   const hit=cache.get(key);if(hit&&hit.until>Date.now())return hit.value as T;
   const running=pending.get(key);if(running)return running;
-  const task=fn().then(value=>{cache.set(key,{value,until:Date.now()+ttl});return value;}).finally(()=>pending.delete(key));
+  const task=fn().then(value=>{cache.set(key,{value,until:Date.now()+(typeof ttl==='number'?ttl:ttl(value))});return value;}).finally(()=>pending.delete(key));
   pending.set(key,task);return task;
  }
  function meta(mode:Mode,source:string,sourceUrl:string):Envelope{return {mode,source,sourceUrl,fetchedAt:new Date().toISOString(),warnings:[]};}
+ function readChart(symbol:string,period:Period,mode:Mode='live'):Promise<ChartData>{
+  return cached(`chart:${mode}:${symbol}:${period}`,45000,async()=>{
+   const sourceUrl=period==='minute'?`https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${symbol}`:period==='m5'?`https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${symbol},m5,,180`:`https://ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},day,,,120,qfq`;
+   const data=JSON.parse(await fetchText(sourceUrl));
+   const bars=period==='minute'?parseMinute(data,symbol):parseBars(data,symbol,period);
+   if(!bars.length)throw new Error('暂无可用图表数据');
+   const completed=closedBars(bars,period);const prices=completed.map(b=>b.close);
+   return {...meta(mode,'腾讯财经 · 公开K线',sourceUrl),symbol,period,bars,rsi:rsi(prices),bands:bollinger(prices),indicatorTime:completed.at(-1)?.time??null};
+  });
+ }
  return {
   async market(mode:Mode='live'):Promise<MarketData>{
    if(mode!=='live')throw new Error('无效数据模式');
@@ -43,13 +55,29 @@ export function createService(fetchText:(url:string,encoding?:string)=>Promise<s
   },
   async chart(symbol:string,period:Period,mode:Mode='live'):Promise<ChartData>{
    validateRequest(symbol,period,mode);
-   return cached(`chart:${mode}:${symbol}:${period}`,45000,async()=>{
-    const sourceUrl=period==='minute'?`https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${symbol}`:period==='m5'?`https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${symbol},m5,,180`:`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},day,,,120,qfq`;
-    const data=JSON.parse(await fetchText(sourceUrl));
-    const bars=period==='minute'?parseMinute(data,symbol):parseBars(data,symbol,period);
-    if(!bars.length)throw new Error('暂无可用图表数据');
-    const completed=closedBars(bars,period);const prices=completed.map(b=>b.close);
-    return {...meta(mode,'腾讯财经 · 公开K线',sourceUrl),symbol,period,bars,rsi:rsi(prices),bands:bollinger(prices),indicatorTime:completed.at(-1)?.time??null};
+   return readChart(symbol,period,mode);
+  },
+  async chinextMomentum(now=Date.now()):Promise<ChinextMomentum>{
+   const minute=await readChart(CHINEXT_MOMENTUM_SYMBOL,'minute');
+   const {date,times,bars}=minuteSession(closedBars(minute.bars,'minute',now));
+   const today=shanghaiMinute(new Date(now).toISOString()).slice(0,10);
+   if(!date)return {date:today,state:'waiting'};
+   const index=times.indexOf(CHINEXT_MOMENTUM_TIME);
+   const snapshot=bars[index];
+   const hasLaterMinute=bars.slice(index+1).some(Boolean);
+   if(!snapshot||!hasLaterMinute){
+    const waiting=date===today&&now<Date.parse(`${date}T15:00:00+08:00`)&&!hasLaterMinute;
+    return {date,state:waiting?'waiting':'unavailable'};
+   }
+   return cached<ChinextMomentum>(`chinext-momentum:${date}:${snapshot.close}`,value=>value.state==='evaluated'?5*60000:45000,async()=>{
+    const load=async(symbol:string)=>{
+     const [intraday,daily]=await Promise.all([
+      symbol===CHINEXT_MOMENTUM_SYMBOL?minute:readChart(symbol,'minute'),readChart(symbol,'day'),
+     ]);
+     return {minute:intraday.bars,daily:daily.bars};
+    };
+    const [chinext,nasdaq,shanghai]=await Promise.all(CHINEXT_MOMENTUM_INSTRUMENTS.map(({symbol})=>load(symbol)));
+    return evaluateChinextMomentum(date,[chinext,nasdaq,shanghai]);
    });
   },
   async holders(symbol:string,mode:Mode='live'):Promise<HolderData>{

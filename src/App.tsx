@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {Alert,App as AntApp,Badge,Button,Checkbox,Divider,Empty,Input,InputNumber,Menu,Modal,Segmented,Select,Skeleton,Switch,Table,Tag,Tooltip} from 'antd';
 import {AppstoreOutlined,ArrowDownOutlined,ArrowRightOutlined,ArrowUpOutlined,BankOutlined,BellOutlined,CheckCircleFilled,ClockCircleOutlined,CloudSyncOutlined,DatabaseOutlined,ExportOutlined,EyeOutlined,FundOutlined,InfoCircleOutlined,LineChartOutlined,MenuOutlined,PauseCircleOutlined,PlayCircleOutlined,PlusOutlined,QuestionCircleOutlined,RadarChartOutlined,ReloadOutlined,SearchOutlined,SettingOutlined,StarFilled,StarOutlined,SwapOutlined} from '@ant-design/icons';
 import {ETFS,ETF_CATEGORIES,INDICES} from '../shared/catalog.ts';
+import {CHINEXT_MOMENTUM_SYMBOL,type ChinextMomentum} from '../shared/chinextMomentum.ts';
 import {DEFAULT_RULES,isFresh,shouldNotify} from '../shared/indicators.ts';
 import {summarize} from '../shared/summary.ts';
 import {collectSignals} from '../shared/monitor.ts';
@@ -39,6 +40,7 @@ export default function App(){
  const market=useData<MarketData>(`/api/market?mode=${mode}`,refreshSeconds*1000,!paused);
  const globalMarket=useData<GlobalMarket>('/api/global-market',GLOBAL_MARKET_REFRESH_MS,!paused&&view==='overview');
  const chart=useData<ChartData>(`/api/chart/${selected}?period=${period}&mode=${mode}`,60000,!paused);
+ const momentum=useData<ChinextMomentum>(view==='overview'&&selected===CHINEXT_MOMENTUM_SYMBOL&&period==='minute'?'/api/chinext-momentum':null,60000,!paused);
  const technicals=useTechnicals(mode,!paused,refreshVersion);
  const quotes=market.data?.mode===mode?market.data.quotes:[],etfQuotes=quotes.filter(q=>q.kind==='etf'),selectedQuote=etfQuotes.find(q=>q.symbol===selected);
  const history=alertStore[mode],unread=history.filter(s=>!s.read).length;
@@ -63,7 +65,7 @@ export default function App(){
  const navigate=(next:View)=>{setView(next);setMobileMenu(false);window.scrollTo({top:0,behavior:'smooth'});};
  const selectEtf=(symbol:string)=>{setSelected(symbol);};
  const jumpToChart=(symbol:string)=>{setSelected(symbol);setPeriod('m5');navigate('overview');setTimeout(()=>document.getElementById('chart-section')?.scrollIntoView({behavior:'smooth',block:'center'}),100);};
- const refresh=()=>{market.reload();globalMarket.reload();chart.reload();setRefreshVersion(v=>v+1);};
+ const refresh=()=>{market.reload();globalMarket.reload();chart.reload();momentum.reload();setRefreshVersion(v=>v+1);};
  const openRules=()=>{setDraftRules({...rules});setRulesOpen(true);};
  const toggleFavorite=(symbol:string)=>setFavorites(prev=>prev.includes(symbol)?prev.filter(s=>s!==symbol):[...prev,symbol]);
  const visible=useMemo(()=>etfQuotes.filter(q=>(category==='全部'||q.category===category)&&(listType!=='我的关注'||favorites.includes(q.symbol))&&(!query||`${q.name}${q.code}${q.manager}`.toLowerCase().includes(query.toLowerCase()))),[etfQuotes,category,listType,favorites,query]);
@@ -112,7 +114,7 @@ export default function App(){
  <GlobalMarketPanel data={globalMarket.data} selected={market.error?undefined:selectedQuote} loading={globalMarket.loading} error={globalMarket.error}/>
  <div className="chart-grid" id="chart-section"><section className="panel chart-panel"><div className="panel-header"><h3><LineChartOutlined/> 行情详情</h3><Select aria-label="图表ETF" value={selected} onChange={selectEtf} options={ETFS.map(e=>({value:e.symbol,label:e.code+' '+e.name}))} className="chart-etf-select"/></div><div className="chart-price-row"><div><strong>{selectedInfo.shortName}</strong><Tag bordered={false}>{selectedInfo.manager} · {selectedInfo.code}</Tag></div><div className="chart-quote"><b className={`mono ${tone(selectedQuote?.changePct)}`}>{price(selectedQuote?.price)}</b><span className={tone(selectedQuote?.changePct)}>{pct(selectedQuote?.changePct)}</span></div></div>
  <div className="chart-controls"><Segmented size="small" value={period} onChange={v=>setPeriod(v as Period)} options={[{label:'分时',value:'minute'},{label:'5分钟',value:'m5'},{label:'日K',value:'day'}]}/><div className="chart-legend">{period==='minute'?<><span><i className="legend-dot price-dot"/>成交价</span><span><i className="legend-dot average-dot"/>成交均价</span></>:<Checkbox checked={bands} onChange={e=>setBands(e.target.checked)}>BOLL(20,2)</Checkbox>}</div></div>
- {chart.error&&<Alert type="warning" message={chart.error} banner/>}<PriceChart data={chartData} technical={technicals.data[selected]} quote={selectedQuote} loading={chart.loading} bands={bands} rules={rules} now={now}/><div className="chart-metadata"><span>开 <b>{price(selectedQuote?.open)}</b></span><span>高 <b className="up">{price(selectedQuote?.high)}</b></span><span>低 <b className="down">{price(selectedQuote?.low)}</b></span><span>昨收 <b>{price(selectedQuote?.previousClose)}</b></span><span>换手 <b>{selectedQuote?.turnover?.toFixed(2)??'—'}%</b></span></div><div className="chart-bottom"><span>{period==='day'?'日K前复权 · 价格可能与未复权实时价存在差异':period==='m5'?'5分钟K线 · 可滚动缩放':'当日分时 · 成交量来自累计量差分'}</span><span>数据时间 {chartData?.bars.at(-1)?.time.replace('T',' ').slice(0,16)??'—'}</span></div></section><FlowPanel quote={selectedQuote}/></div>
+ {chart.error&&<Alert type="warning" message={chart.error} banner/>}<PriceChart data={chartData} technical={technicals.data[selected]} quote={selectedQuote} loading={chart.loading} bands={bands} rules={rules} now={now} momentum={momentum.data} momentumError={momentum.error}/><div className="chart-metadata"><span>开 <b>{price(selectedQuote?.open)}</b></span><span>高 <b className="up">{price(selectedQuote?.high)}</b></span><span>低 <b className="down">{price(selectedQuote?.low)}</b></span><span>昨收 <b>{price(selectedQuote?.previousClose)}</b></span><span>换手 <b>{selectedQuote?.turnover?.toFixed(2)??'—'}%</b></span></div><div className="chart-bottom"><span>{period==='day'?'日K前复权 · 价格可能与未复权实时价存在差异':period==='m5'?'5分钟K线 · 可滚动缩放':'当日分时 · 成交量来自累计量差分'}</span><span>数据时间 {chartData?.bars.at(-1)?.time.replace('T',' ').slice(0,16)??'—'}</span></div></section><FlowPanel quote={selectedQuote}/></div>
  <TurnoverChart symbol={selected} paused={paused} version={refreshVersion} refreshSeconds={refreshSeconds}/>
  </>}
  {view==='comparison'&&<FundComparison quotes={etfQuotes} favorites={favorites} version={refreshVersion} paused={paused} onSelect={jumpToChart}/>}
