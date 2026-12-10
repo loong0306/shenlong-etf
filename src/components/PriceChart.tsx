@@ -139,7 +139,7 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now,momentu
     <small>{comparison.date} 14:50（北京时间） · 基准收盘日 {comparison.baselineDate}</small>
    </>}
   </div>}
-  <TradeStrategyNotes rules={rules} showMomentum={showMomentum}/>
+  {/*<TradeStrategyNotes rules={rules} showMomentum={showMomentum}/>*/}
  </div>;
 }
 
