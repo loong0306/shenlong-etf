@@ -13,7 +13,7 @@ function ColumnTitle({label,unit,hint}:{label:string;unit:string;hint?:string}){
  return <span className="comparison-column-title"><span>{label}{hint&&<Tooltip title={hint}><InfoCircleOutlined/></Tooltip>}</span><small>{unit}</small></span>;
 }
 export function FundComparison({quotes,favorites,version,paused,onSelect}:{quotes:Quote[];favorites:string[];version:number;paused:boolean;onSelect:(symbol:string)=>void}){
- const [extras,setExtras]=useState<Record<string,Extra>>({}),[search,setSearch]=useState(''),[scope,setScope]=useState('全部'),[sort,setSort]=useState('huijin');
+ const [extras,setExtras]=useState<Record<string,Extra>>({}),[search,setSearch]=useState(''),[scope,setScope]=useState('全部'),[sort,setSort]=useState('ratio');
  const dates=ETFS.map(e=>`${e.symbol}:${quotes.find(q=>q.symbol===e.symbol)?.time.slice(0,10)??''}`).join('|');
  useEffect(()=>{
   if(paused)return;
@@ -30,7 +30,10 @@ export function FundComparison({quotes,favorites,version,paused,onSelect}:{quote
   };
   void run();return()=>{alive=false;controller.abort();clearTimeout(timer);};
  },[dates,version,paused]);
- const rows=ETFS.map(e=>{const q=quotes.find(q=>q.symbol===e.symbol),extra=extras[e.symbol];const base=extra?.baseline?.snapshotDate===q?.time.slice(0,10)?extra.baseline:undefined;
+ const rows=ETFS.map(e=>{
+  const q=quotes.find(q=>q.symbol===e.symbol),extra=extras[e.symbol];
+  const baseline=extra?.baseline;
+  const base=q&&baseline?.snapshotDate===q.time.slice(0,10)?baseline:undefined;
   const h=extra?.holders?.reportDate==='2025-12-31'?extra.holders:undefined;
   const names=['中央汇金投资有限责任公司','中央汇金资产管理有限责任公司'];const holders=h?.holders.filter(x=>names.includes(x.name))??[];
   const huijin=holders.length?holders.reduce((a,x)=>a+x.shares,0):null;
@@ -46,7 +49,7 @@ export function FundComparison({quotes,favorites,version,paused,onSelect}:{quote
  return <section className="panel comparison-panel">
  <div className="panel-header"><h3><SwapOutlined/> ETF 资金与成交对比 <span className="count-chip">{rows.length}</span></h3><span className="comparison-timestamp">{paused?'已暂停 · ':''}最新行情 {dateTime(latest)}</span></div>
  <div className="comparison-controls">
-  <Select aria-label="资金对比排序" value={sort} onChange={setSort} style={{width:215}} options={[{value:'huijin',label:'汇金历史持有 → 规模优先'},{value:'scale',label:'规模优先'},{value:'amount',label:'成交额优先'},{value:'ratio',label:'同时点倍数优先'},{value:'net',label:'主动净买入估算优先'}]}/>
+  <Select aria-label="资金对比排序" value={sort} onChange={setSort} style={{width:215}} options={[{value:'ratio',label:'同时点倍数从大到小'},{value:'huijin',label:'汇金历史持有 → 规模优先'},{value:'scale',label:'规模优先'},{value:'amount',label:'成交额优先'},{value:'net',label:'主动净买入估算优先'}]}/>
   <Select aria-label="资金对比范围" value={scope} onChange={setScope} style={{width:155}} options={['全部','我的关注','汇金历史可见',...ETF_CATEGORIES].map(value=>({value,label:value}))}/>
   <Select aria-label="搜索资金对比ETF" placeholder="选择 ETF / 代码 / 指数" value={search||undefined} onChange={value=>setSearch(value??'')} allowClear showSearch optionFilterProp="label" className="comparison-search" popupMatchSelectWidth={320} options={ETFS.map(etf=>({value:etf.code,label:`${etf.code} ${etf.name} · ${etf.category}`}))} notFoundContent="没有匹配的 ETF"/>
   <span className="muted">点击ETF名称查看行情</span>

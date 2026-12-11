@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useLayoutEffect,useMemo,useRef,useState} from 'react';
 import * as echarts from 'echarts/core';
 import {LineChart,BarChart,CandlestickChart} from 'echarts/charts';
 import {GridComponent,TooltipComponent,DataZoomComponent,MarkLineComponent,MarkPointComponent} from 'echarts/components';
@@ -33,8 +33,10 @@ function rsiChange(point: ChartObservation) {
  return 'rsi' in point ? `RSI ${point.previousRsi.toFixed(1)} → ${point.rsi.toFixed(1)}` : null;
 }
 
-export function PriceChart({data,technical,quote,loading,bands,rules,now,momentum,momentumError}:{data:ChartData|null;technical?:ChartData;quote?:Quote;loading:boolean;bands:boolean;rules:Rules;now:number;momentum:ChinextMomentum|null;momentumError:string}){
+export function PriceChart({data,technical,quote,loading,switchingTo,bands,rules,now,momentum,momentumError}:{data:ChartData|null;technical?:ChartData;quote?:Quote;loading:boolean;switchingTo?:string;bands:boolean;rules:Rules;now:number;momentum:ChinextMomentum|null;momentumError:string}){
  const ref=useRef<HTMLDivElement>(null);
+ const chartRef=useRef<echarts.EChartsType|null>(null);
+ const hasBars=Boolean(data?.bars.length);
  const [showPoints,setShowPoints]=useState(true);
  const daily=data?.period==='day';
  const validTechnical=!daily&&technical?.symbol===data?.symbol&&technical?.period==='m5'?technical:undefined;
@@ -54,9 +56,22 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now,momentu
  },[data,session,validTechnical,rules.oversold,rules.overbought]);
  const latest=visiblePoints.at(-1);
  const recent=!daily&&latest&&quote&&isFresh(quote.time,now)&&now-Date.parse(latest.time)>=0&&now-Date.parse(latest.time)<=420000;
- useEffect(()=>{
-  if(!ref.current||!data?.bars.length)return;
-  const chart=echarts.init(ref.current,undefined,{renderer:'canvas'});
+ useLayoutEffect(()=>{
+  const container=ref.current;
+  if(!container||!hasBars)return;
+  const chart=echarts.init(container,undefined,{renderer:'canvas'});
+  chartRef.current=chart;
+  const observer=new ResizeObserver(()=>chart.resize());
+  observer.observe(container);
+  return()=>{
+   observer.disconnect();
+   chart.dispose();
+   chartRef.current=null;
+  };
+ },[hasBars]);
+ useLayoutEffect(()=>{
+  const chart=chartRef.current;
+  if(!chart||!data?.bars.length)return;
   const minute=data.period==='minute',bars=minute?session.bars:data.bars;
   const labels=minute?session.times:data.bars.map(b=>data.period==='day'?b.time.slice(0,10):shanghaiMinute(b.time));
   const bandValues=minute?[]:bandSeries(data.bars,data.period,Date.now());
@@ -96,9 +111,7 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now,momentu
   const series:any[]=[priceSeries,{name:'成交量（份）',type:'bar',xAxisIndex:1,yAxisIndex:1,data:bars.map(b=>b?{value:b.volume,itemStyle:{color:b.close>=b.open?'rgba(237,91,91,.55)':'rgba(26,167,132,.55)'}}:null)}];
   if(minute)series.push(line('成交均价',bars.map(b=>b?.average??null),'#e5ad43'));
   else if(bands)series.push(line('BOLL 上轨',bandValues.map(b=>b?.upper??null),'#ad91de',true),line('BOLL 中轨',bandValues.map(b=>b?.middle??null),'#e5ad43'),line('BOLL 下轨',bandValues.map(b=>b?.lower??null),'#ad91de',true));
-  chart.setOption({animation:false,textStyle:{fontFamily:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',fontSize:11,color:'#8b94a6'},grid:[{left:64,right:32,top:32,height:'55%'},{left:64,right:32,top:'72%',height:'15%'}],tooltip:{trigger:'axis',axisPointer:{type:'cross'},backgroundColor:'rgba(255,255,255,.97)',borderColor:'#e9edf3',textStyle:{color:'#35425a',fontSize:12},confine:true},axisPointer:{link:[{xAxisIndex:'all'}]},xAxis:[{type:'category',data:labels,boundaryGap:!minute,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{show:false}},{type:'category',data:labels,boundaryGap:!minute,gridIndex:1,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{color:'#98a1af',formatter:(v:string,index:number)=>minute?(index===120?'11:30 / 13:00':v):data.period==='day'?v.slice(5):v.slice(-5),interval:minute?(index:number)=>[0,60,120,181,241].includes(index):'auto',showMinLabel:true,showMaxLabel:true,hideOverlap:true}}],yAxis:[{scale:true,splitNumber:4,axisLabel:{formatter:(v:number)=>v.toFixed(3)},splitLine:{lineStyle:{color:'#f0f2f6',type:'dashed'}},axisLine:{show:false}},{scale:true,gridIndex:1,splitNumber:2,axisLabel:{formatter:(v:number)=>`${(v/10000).toFixed(0)}万`},splitLine:{show:false}}],dataZoom:minute?[]:[{type:'inside',xAxisIndex:[0,1],start:Math.max(0,100-80/bars.length*100),end:100}],series});
-  const observer=new ResizeObserver(()=>chart.resize());observer.observe(ref.current);
-  return()=>{observer.disconnect();chart.dispose();};
+  chart.setOption({animation:false,textStyle:{fontFamily:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',fontSize:11,color:'#8b94a6'},grid:[{left:64,right:32,top:32,height:'55%'},{left:64,right:32,top:'72%',height:'15%'}],tooltip:{trigger:'axis',axisPointer:{type:'cross'},backgroundColor:'rgba(255,255,255,.97)',borderColor:'#e9edf3',textStyle:{color:'#35425a',fontSize:12},confine:true},axisPointer:{link:[{xAxisIndex:'all'}]},xAxis:[{type:'category',data:labels,boundaryGap:!minute,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{show:false}},{type:'category',data:labels,boundaryGap:!minute,gridIndex:1,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{color:'#98a1af',formatter:(v:string,index:number)=>minute?(index===120?'11:30 / 13:00':v):data.period==='day'?v.slice(5):v.slice(-5),interval:minute?(index:number)=>[0,60,120,181,241].includes(index):'auto',showMinLabel:true,showMaxLabel:true,hideOverlap:true}}],yAxis:[{scale:true,splitNumber:4,axisLabel:{formatter:(v:number)=>v.toFixed(3)},splitLine:{lineStyle:{color:'#f0f2f6',type:'dashed'}},axisLine:{show:false}},{scale:true,gridIndex:1,splitNumber:2,axisLabel:{formatter:(v:number)=>`${(v/10000).toFixed(0)}万`},splitLine:{show:false}}],dataZoom:minute?[]:[{type:'inside',xAxisIndex:[0,1],start:Math.max(0,100-80/bars.length*100),end:100}],series},{notMerge:true});
  },[data,session,quote?.previousClose,bands,showPoints,visiblePoints,daily,momentumPoint]);
  const pointCount=showPoints?visiblePoints.length+Number(Boolean(momentumPoint)):0;
  const insufficient=validTechnical&&validTechnical.rsi===null;
@@ -118,8 +131,11 @@ export function PriceChart({data,technical,quote,loading,bands,rules,now,momentu
     <span>{pointCount} 个确认点</span>
    </span>
   </div>
-  <div className="price-chart" ref={ref} style={{display:data?'block':'none'}} role="img" aria-label={`${quote?.name??data?.symbol??''}价格及成交量图，${data?.bars.length??0}条数据${data?.period==='minute'?'，完整交易时间09:30至15:00，午休压缩':''}，${pointCount}个买卖观察点`}/>
-  {!data&&<div className="chart-placeholder">{loading?<Spin tip="正在读取公开行情…"><div style={{width:200,height:40}}/></Spin>:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂时没有图表数据"/>}</div>}
+  <div className="price-chart-viewport">
+   <div className="price-chart" ref={ref} style={{display:data?'block':'none'}} role="img" aria-label={`${quote?.name??data?.symbol??''}价格及成交量图，${data?.bars.length??0}条数据${data?.period==='minute'?'，完整交易时间09:30至15:00，午休压缩':''}，${pointCount}个买卖观察点`}/>
+   {!data&&<div className="chart-placeholder">{loading?<Spin tip="正在读取公开行情…"><div style={{width:200,height:40}}/></Spin>:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂时没有图表数据"/>}</div>}
+   {switchingTo&&<div className="chart-period-loading" role="status"><span><Spin size="small"/> 正在加载{switchingTo}…</span></div>}
+  </div>
   {data&&<div className={`trade-observation ${showPoints&&latest?latest.kind:''}`} role="status">
    {showPoints&&latest?<>
     <strong>{daily?'最近日线观察':recent?'最新确认':'历史观察'} · {observationName(latest,daily)}</strong>
