@@ -14,7 +14,7 @@ export function parseGlobalQuotes(payload:any,now=Date.now()):GlobalQuote[] {
   const row=rows.find(row=>row?.f13===instrument.market&&row.f12===instrument.code);
   const price=number(row?.f2),changePct=number(row?.f3),seconds=number(row?.f124);
   if(price===null||price<=0||changePct===null||seconds===null||seconds<=0||seconds*1000>now)return [];
-  return [{...instrument,price,changePct,time:new Date(seconds*1000).toISOString(),date:globalMarketDate(seconds*1000,instrument.region)}];
+  return [{...instrument,price,changePct,time:new Date(seconds*1000).toISOString(),date:globalMarketDate(seconds*1000)}];
  });
 }
 function timestamp(s:string):string {
