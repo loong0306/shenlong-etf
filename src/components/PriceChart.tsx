@@ -207,7 +207,7 @@ export function PriceChart({data,technical,quote,loading,switchingTo,bands,rules
   </div>}
   {showPoints&&showMomentum&&<div className={`trade-observation momentum-observation${momentumPoint?' momentum-triggered':''}`} role="status">
    <strong>14:50 近月强弱 · {comparison?(comparison.triggered?'创业板领涨，条件成立':'条件未满足')
-    :momentumError||sessionMomentum?.state==='unavailable'?'比较行情暂不可用':'等待 14:50 行情确认'}</strong>
+    :momentumError||sessionMomentum?.state==='unavailable'?'比较行情暂不可用':'等待 14:51 行情确认'}</strong>
    {comparison&&<>
     <div className="momentum-returns">{CHINEXT_MOMENTUM_INSTRUMENTS.map(({name,symbol},index)=><span key={symbol}>{name} <b>{momentumPct(comparison.returns[index])}</b></span>)}</div>
     <small>{comparison.date} 14:50（北京时间） · 基准收盘日 {comparison.baselineDate}</small>
