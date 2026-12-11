@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {tradeObservations} from '../shared/tradeObservations.ts';
+import {analyzeIntraday,tradeObservations} from '../shared/tradeObservations.ts';
 import {DEFAULT_RULES,rsi} from '../shared/indicators.ts';
 import type {Bar} from '../shared/types.ts';
 const prices=[...Array.from({length:18},(_,i)=>100-i),100,101,102];
@@ -18,6 +18,34 @@ test('an overbought recovery alone marks cooling without a reduction',()=>{
  const result=tradeObservations(bars(prices.map(p=>200-p)),DEFAULT_RULES,now);
  assert.equal(result.length,1);assert.equal(result[0].kind,'cooling');assert.ok(result[0].rsi<=70);
  assert.equal(tradeObservations(bars(prices.slice(0,18)),DEFAULT_RULES,now).length,0);
+});
+test('a single alert marks each continuous RSI extreme before the corresponding strategy observation',()=>{
+ for(const [values,alertKind,observationKind] of [
+  [prices,'oversold','entry'],
+  [prices.map(price=>200-price),'overbought','cooling'],
+ ] as const){
+  const history=bars(values);
+  const alert={kind:alertKind,time:history[14].time,price:history[14].close,rsi:rsi(values.slice(0,15)),continued:false};
+  const beforeAlert=analyzeIntraday(history,DEFAULT_RULES,now,history[13].time);
+  assert.deepEqual(beforeAlert,{alerts:[],observations:[]});
+  const inAlert=analyzeIntraday(history,DEFAULT_RULES,now,history[17].time);
+  assert.deepEqual(inAlert,{alerts:[alert],observations:[]});
+  const afterAlert=analyzeIntraday(history,DEFAULT_RULES,now,history[18].time);
+  assert.deepEqual(afterAlert.alerts,[alert]);
+  assert.deepEqual(afterAlert.observations.map(({kind,time})=>[kind,time]),[[observationKind,history[18].time]]);
+ }
+});
+
+test('an extreme that carries into a new Shanghai trading date gets one continuation alert',()=>{
+ const history=bars(prices).slice(0,18);
+ history[15].time='2026-11-12T01:35:00Z';
+ history[16].time='2026-11-12T09:40:00+08:00';
+ history[17].time='2026-11-12T09:45:00+08:00';
+ const result=analyzeIntraday(history,DEFAULT_RULES,Date.parse('2026-11-12T10:00:00+08:00'));
+ assert.deepEqual(result.alerts.map(({time,continued})=>[time,continued]),[
+  [history[14].time,false],[history[15].time,true],
+ ]);
+ assert.deepEqual(result.observations,[]);
 });
 test('forming candles and the two-second close guard cannot create early points',()=>{
  const time=Date.parse(bars()[18].time);

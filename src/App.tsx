@@ -75,7 +75,7 @@ export default function App(){
  },[technicals.data,quotes,favorites,rules,mode,paused,history,setAlertStore]);
  const navigate=(next:View)=>{setView(next);setMobileMenu(false);window.scrollTo({top:0,behavior:'smooth'});};
  const selectEtf=(symbol:string)=>{setSelected(symbol);};
- const jumpToChart=(symbol:string)=>{setSelected(symbol);setPeriod('m5');navigate('overview');setTimeout(()=>document.getElementById('chart-section')?.scrollIntoView({behavior:'smooth',block:'center'}),100);};
+ const jumpToChart=(symbol:string,chartPeriod:Period='m5')=>{setSelected(symbol);setPeriod(chartPeriod);navigate('overview');setTimeout(()=>document.getElementById('chart-section')?.scrollIntoView({behavior:'smooth',block:'center'}),100);};
  const refresh=()=>{market.reload();globalMarket.reload();chart.reload();momentum.reload();setRefreshVersion(v=>v+1);};
  const openRules=()=>{setDraftRules({...rules});setRulesOpen(true);};
  const toggleFavorite=(symbol:string)=>setFavorites(prev=>prev.includes(symbol)?prev.filter(s=>s!==symbol):[...prev,symbol]);
@@ -119,7 +119,7 @@ export default function App(){
  {title:'成交量（份）',dataIndex:'volume',align:'right',width:112,render:(v:number)=><span className="mono">{compact(v)}</span>},
  {title:<Tooltip title="Wilder RSI(14)，基于已收盘5分钟线；非交易时段显示最近技术状态。">RSI 状态</Tooltip>,key:'rsi',width:105,align:'right',render:(_,q)=>{const value=technicals.data[q.symbol]?.rsi;return value==null?<span className="muted">待计算</span>:<span className={`rsi-state ${value<rules.oversold?'oversold':value>rules.overbought?'overbought':''}`}><i/>{value.toFixed(1)} <small>{value<rules.oversold?'超卖':value>rules.overbought?'超买':'中性'}</small></span>;}}
  ]}/><div className="table-footer"><span><span className={`pulse-dot ${sessionFresh?'':'gray'}`}/> {`腾讯财经 · ${latest?dateTime(latest):'等待数据'}`}</span><span>点击行查看详情 <ArrowDownOutlined/></span></div></section>
- <SignalRadar technicals={technicals.data} quotes={quotes} rules={rules} history={history} onSettings={openRules} onSelect={jumpToChart} onAll={()=>navigate('alerts')} errors={technicals.errors}/></div>
+ <SignalRadar technicals={technicals.data} quotes={quotes} rules={rules} history={history} onSettings={openRules} onSelect={symbol=>jumpToChart(symbol,'minute')} onAll={()=>navigate('alerts')} errors={technicals.errors}/></div>
  <GlobalMarketPanel data={globalMarket.data} selected={market.error?undefined:selectedQuote} loading={globalMarket.loading} error={globalMarket.error}/>
  <div className="chart-grid" id="chart-section"><section className="panel chart-panel"><div className="panel-header"><h3><LineChartOutlined/> 行情详情</h3><Select aria-label="图表ETF" value={selected} onChange={selectEtf} options={ETFS.map(e=>({value:e.symbol,label:e.code+' '+e.name}))} className="chart-etf-select"/></div><div className="chart-price-row"><div><strong>{selectedInfo.shortName}</strong><Tag bordered={false}>{selectedInfo.manager} · {selectedInfo.code}</Tag></div><div className="chart-quote"><b className={`mono ${tone(selectedQuote?.changePct)}`}>{price(selectedQuote?.price)}</b><span className={tone(selectedQuote?.changePct)}>{pct(selectedQuote?.changePct)}</span></div></div>
  <div className="chart-controls"><Segmented size="small" value={period} onChange={v=>setPeriod(v as Period)} options={periodOptions}/><div className="chart-legend">{displayedPeriod==='minute'?<><span><i className="legend-dot price-dot"/>成交价</span><span><i className="legend-dot average-dot"/>成交均价</span></>:<Checkbox checked={bands} onChange={e=>setBands(e.target.checked)}>BOLL(20,2)</Checkbox>}</div></div>

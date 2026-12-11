@@ -8,7 +8,7 @@ import type {ChartData,Quote,Rules} from '../../shared/types.ts';
 import {bandSeries,isFresh} from '../../shared/indicators.ts';
 import {minuteSession,shanghaiMinute} from '../../shared/chartTimeline.ts';
 import {CHINEXT_MOMENTUM_INSTRUMENTS,CHINEXT_MOMENTUM_SYMBOL,CHINEXT_MOMENTUM_THRESHOLD,CHINEXT_MOMENTUM_TIME,type ChinextMomentum} from '../../shared/chinextMomentum.ts';
-import {tradeObservations,type TradeObservation} from '../../shared/tradeObservations.ts';
+import {analyzeIntraday,type IntradayAlert,type TradeObservation} from '../../shared/tradeObservations.ts';
 import {DAILY_TRADE_RULES,dailyTradeObservations,type DailyTradeObservation} from '../../shared/dailyTradeObservations.ts';
 
 echarts.use([LineChart,BarChart,CandlestickChart,GridComponent,TooltipComponent,DataZoomComponent,MarkLineComponent,MarkPointComponent,CanvasRenderer]);
@@ -21,6 +21,10 @@ const markers = {
  cooling: {name:'动能降温', label:'降', symbol:'diamond', rotation:0, offset:[0,-13], position:'top', fill:'#bc831e', text:'#8b5b10'},
  exit: {name:'减仓观察', label:'减', symbol:'triangle', rotation:180, offset:[0,-13], position:'top', fill:'#138768', text:'#087354'},
 };
+const alertMarkers = {
+ oversold: {name:'超卖预警', label:'超卖', color:'#286f83', position:'top', followUp:'RSI 回到超卖阈值及以上、收盘上涨后，结合 BOLL 中轨判断开仓或超卖反弹。'},
+ overbought: {name:'超买预警', label:'超买', color:'#a15537', position:'bottom', followUp:'RSI 回落至超买阈值及以下后观察降温，等后续收盘跌破参考回踩低点再确认减仓。'},
+} as const;
 const momentumName='14:50 近月领涨';
 const momentumColor='#6947a8';
 const momentumPct=(value:number)=>`${value>0?'+':''}${value.toFixed(3)}%`;
@@ -33,28 +37,46 @@ function rsiChange(point: ChartObservation) {
  return 'rsi' in point ? `RSI ${point.previousRsi.toFixed(1)} → ${point.rsi.toFixed(1)}` : null;
 }
 
+function alertReading(point:IntradayAlert,rules:Rules) {
+ return `RSI(14) ${point.rsi.toFixed(2)} ${point.kind==='oversold'?'低于':'高于'} ${rules[point.kind]}`;
+}
+
 export function PriceChart({data,technical,quote,loading,switchingTo,bands,rules,now,momentum,momentumError}:{data:ChartData|null;technical?:ChartData;quote?:Quote;loading:boolean;switchingTo?:string;bands:boolean;rules:Rules;now:number;momentum:ChinextMomentum|null;momentumError:string}){
  const ref=useRef<HTMLDivElement>(null);
  const chartRef=useRef<echarts.EChartsType|null>(null);
  const hasBars=Boolean(data?.bars.length);
  const [showPoints,setShowPoints]=useState(true);
+ const [showAlerts,setShowAlerts]=useState(true);
  const daily=data?.period==='day';
+ const minute=data?.period==='minute';
  const validTechnical=!daily&&technical?.symbol===data?.symbol&&technical?.period==='m5'?technical:undefined;
- const session=useMemo(()=>minuteSession(data?.period==='minute'?data.bars:[]),[data]);
- const showMomentum=data?.period==='minute'&&data.symbol===CHINEXT_MOMENTUM_SYMBOL;
+ const session=useMemo(()=>minuteSession(minute?data.bars:[]),[data,minute]);
+ const minutePrices=useMemo(()=>{
+  const prices=new Map<string,number>();
+  for(const bar of session.bars)if(bar)prices.set(shanghaiMinute(bar.time),bar.close);
+  return prices;
+ },[session]);
+ const showMomentum=minute&&data.symbol===CHINEXT_MOMENTUM_SYMBOL;
  const sessionMomentum=showMomentum&&momentum?.date===session.date?momentum:null;
  const comparison=sessionMomentum?.state==='evaluated'?sessionMomentum:null;
  const snapshot=session.bars[session.times.indexOf(CHINEXT_MOMENTUM_TIME)];
  const momentumPoint=comparison?.triggered&&snapshot?.close===comparison.price?comparison:null;
+ const intraday=useMemo(()=>validTechnical
+  ?analyzeIntraday(validTechnical.bars,rules,Date.now(),validTechnical.indicatorTime)
+  :null,[validTechnical,rules]);
+ const visibleAlerts=useMemo(()=>minute&&intraday
+  ?intraday.alerts.filter(point=>minutePrices.has(shanghaiMinute(point.time)))
+  :[],[minute,intraday,minutePrices]);
  const visiblePoints=useMemo<ChartObservation[]>(()=>{
   if(!data)return [];
   if(data.period==='day')return dailyTradeObservations(data.bars,Date.now(),data.indicatorTime);
-  if(!validTechnical)return [];
-  const available=new Set((data.period==='minute'?session.bars.filter(b=>b!==null):data.bars).map(b=>shanghaiMinute(b.time)));
-  return tradeObservations(validTechnical.bars,rules,Date.now(),validTechnical.indicatorTime)
-   .filter(p=>available.has(shanghaiMinute(p.time)));
- },[data,session,validTechnical,rules.oversold,rules.overbought]);
+  if(!intraday)return [];
+  const available=minute?minutePrices:new Set(data.bars.map(b=>shanghaiMinute(b.time)));
+  return intraday.observations.filter(p=>available.has(shanghaiMinute(p.time)));
+ },[data,intraday,minute,minutePrices]);
+ const latestAlert=visibleAlerts.at(-1);
  const latest=visiblePoints.at(-1);
+ const latestTrade=minute?visiblePoints.findLast(point=>point.kind==='entry'||point.kind==='exit'):undefined;
  const recent=!daily&&latest&&quote&&isFresh(quote.time,now)&&now-Date.parse(latest.time)>=0&&now-Date.parse(latest.time)<=420000;
  useLayoutEffect(()=>{
   const container=ref.current;
@@ -72,7 +94,7 @@ export function PriceChart({data,technical,quote,loading,switchingTo,bands,rules
  useLayoutEffect(()=>{
   const chart=chartRef.current;
   if(!chart||!data?.bars.length)return;
-  const minute=data.period==='minute',bars=minute?session.bars:data.bars;
+  const bars=minute?session.bars:data.bars;
   const labels=minute?session.times:data.bars.map(b=>data.period==='day'?b.time.slice(0,10):shanghaiMinute(b.time));
   const bandValues=minute?[]:bandSeries(data.bars,data.period,Date.now());
   const line=(name:string,values:(number|null)[],color:string,dashed=false)=>({name,type:'line' as const,data:values,symbol:'none',lineStyle:{width:1.3,color,type:dashed?'dashed' as const:'solid' as const},itemStyle:{color},connectNulls:false});
@@ -83,7 +105,7 @@ export function PriceChart({data,technical,quote,loading,switchingTo,bands,rules
     const marker=markers[point.kind], name=observationName(point,daily);
     const time=daily?point.time.slice(0,10):shanghaiMinute(point.time);
     return {
-     name,coord:[minute?time.slice(-5):time,point.price],value:point.price,
+     name,coord:[minute?time.slice(-5):time,minutePrices.get(time)??point.price],value:point.price,
      symbol:marker.symbol,symbolRotate:marker.rotation,symbolOffset:marker.offset,
      itemStyle:{color:marker.fill,borderColor:'#fff',borderWidth:1},
      label:{show:true,formatter:daily&&point.kind==='exit'?'卖':marker.label,position:marker.position,color:marker.text,fontSize:10},
@@ -94,6 +116,27 @@ export function PriceChart({data,technical,quote,loading,switchingTo,bands,rules
     };
    }),
   };
+  if(showAlerts&&visibleAlerts.length){
+   priceSeries.markPoint??={symbolSize:14,data:[]};
+   for(const point of visibleAlerts){
+    const marker=alertMarkers[point.kind],time=shanghaiMinute(point.time);
+    const coincident=showPoints&&visiblePoints.find(other=>shanghaiMinute(other.time)===time);
+    const position=coincident&&markers[coincident.kind].position===marker.position
+     ?(marker.position==='top'?'bottom':'top')
+     :marker.position;
+    priceSeries.markPoint.data.push({
+     name:marker.name,coord:[time.slice(-5),minutePrices.get(time)],value:point.price,
+     symbol:'circle',symbolSize:10,symbolOffset:[0,position==='top'?-13:13],
+     itemStyle:{color:'#fff',borderColor:marker.color,borderWidth:2},
+     label:{show:true,formatter:marker.label,position,color:marker.color,fontSize:10},
+     tooltip:{trigger:'item',formatter:()=>[
+      `<b>${marker.name}</b>`,`${time} · 5分钟已收盘`,
+      `收盘参考价 ${point.price.toFixed(3)}`,alertReading(point,rules),
+      point.continued?'延续上一交易日的 RSI 区间':null,marker.followUp,
+     ].filter(Boolean).join('<br/>')},
+    });
+   }
+  }
   if(showPoints&&momentumPoint){
    priceSeries.markPoint??={symbolSize:14,data:[]};
    priceSeries.markPoint.data.push({
@@ -112,8 +155,9 @@ export function PriceChart({data,technical,quote,loading,switchingTo,bands,rules
   if(minute)series.push(line('成交均价',bars.map(b=>b?.average??null),'#e5ad43'));
   else if(bands)series.push(line('BOLL 上轨',bandValues.map(b=>b?.upper??null),'#ad91de',true),line('BOLL 中轨',bandValues.map(b=>b?.middle??null),'#e5ad43'),line('BOLL 下轨',bandValues.map(b=>b?.lower??null),'#ad91de',true));
   chart.setOption({animation:false,textStyle:{fontFamily:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',fontSize:11,color:'#8b94a6'},grid:[{left:64,right:32,top:32,height:'55%'},{left:64,right:32,top:'72%',height:'15%'}],tooltip:{trigger:'axis',axisPointer:{type:'cross'},backgroundColor:'rgba(255,255,255,.97)',borderColor:'#e9edf3',textStyle:{color:'#35425a',fontSize:12},confine:true},axisPointer:{link:[{xAxisIndex:'all'}]},xAxis:[{type:'category',data:labels,boundaryGap:!minute,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{show:false}},{type:'category',data:labels,boundaryGap:!minute,gridIndex:1,axisLine:{lineStyle:{color:'#e8edf3'}},axisTick:{show:false},axisLabel:{color:'#98a1af',formatter:(v:string,index:number)=>minute?(index===120?'11:30 / 13:00':v):data.period==='day'?v.slice(5):v.slice(-5),interval:minute?(index:number)=>[0,60,120,181,241].includes(index):'auto',showMinLabel:true,showMaxLabel:true,hideOverlap:true}}],yAxis:[{scale:true,splitNumber:4,axisLabel:{formatter:(v:number)=>v.toFixed(3)},splitLine:{lineStyle:{color:'#f0f2f6',type:'dashed'}},axisLine:{show:false}},{scale:true,gridIndex:1,splitNumber:2,axisLabel:{formatter:(v:number)=>`${(v/10000).toFixed(0)}万`},splitLine:{show:false}}],dataZoom:minute?[]:[{type:'inside',xAxisIndex:[0,1],start:Math.max(0,100-80/bars.length*100),end:100}],series},{notMerge:true});
- },[data,session,quote?.previousClose,bands,showPoints,visiblePoints,daily,momentumPoint]);
+ },[data,minute,session,minutePrices,quote?.previousClose,bands,showPoints,showAlerts,visiblePoints,visibleAlerts,daily,momentumPoint,rules]);
  const pointCount=showPoints?visiblePoints.length+Number(Boolean(momentumPoint)):0;
+ const alertCount=showAlerts?visibleAlerts.length:0;
  const insufficient=validTechnical&&validTechnical.rsi===null;
  const latestRsi=latest?rsiChange(latest):null;
  const dataStatus=daily
@@ -121,26 +165,40 @@ export function PriceChart({data,technical,quote,loading,switchingTo,bands,rules
   :(!validTechnical?'5分钟数据暂未就绪':insufficient?'5分钟样本不足':showMomentum?'暂无确认的 RSI 观察点':'暂无确认的买卖观察点');
  return <div className="chart-wrapper">
   <div className="trade-chart-toolbar">
-   <Checkbox checked={showPoints} onChange={e=>setShowPoints(e.target.checked)}>买卖观察点</Checkbox>
+   <div className="trade-chart-toggles">
+    {minute&&<Checkbox checked={showAlerts} onChange={e=>setShowAlerts(e.target.checked)}>RSI 预警</Checkbox>}
+    <Checkbox checked={showPoints} onChange={e=>setShowPoints(e.target.checked)}>买卖观察点</Checkbox>
+   </div>
    <span className="trade-chart-legend">
     <span className="entry-color">▲ 开仓观察</span>
     {!daily&&<span className="rebound-color">● 超卖反弹</span>}
     <span className="exit-color">▼ {daily?'卖出观察':'减仓观察'}</span>
     <span className="setup-color">◆ {daily?'形态观察':'动能降温'}</span>
     {showMomentum&&<span className="momentum-color">■ {momentumName}</span>}
-    <span>{pointCount} 个确认点</span>
+    {showPoints&&<span>{pointCount} 个观察点</span>}
+    {minute&&showAlerts&&<>
+     <span className="oversold-alert-color">○ 超卖预警</span>
+     <span className="overbought-alert-color">○ 超买预警</span>
+     <span>{alertCount} 个预警</span>
+    </>}
    </span>
   </div>
   <div className="price-chart-viewport">
-   <div className="price-chart" ref={ref} style={{display:data?'block':'none'}} role="img" aria-label={`${quote?.name??data?.symbol??''}价格及成交量图，${data?.bars.length??0}条数据${data?.period==='minute'?'，完整交易时间09:30至15:00，午休压缩':''}，${pointCount}个买卖观察点`}/>
+   <div className="price-chart" ref={ref} style={{display:data?'block':'none'}} role="img" aria-label={`${quote?.name??data?.symbol??''}价格及成交量图，${data?.bars.length??0}条数据${minute?'，完整交易时间09:30至15:00，午休压缩':''}，${pointCount}个买卖观察点${minute&&showAlerts?`，${alertCount}个 RSI 预警`:''}`}/>
    {!data&&<div className="chart-placeholder">{loading?<Spin tip="正在读取公开行情…"><div style={{width:200,height:40}}/></Spin>:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂时没有图表数据"/>}</div>}
    {switchingTo&&<div className="chart-period-loading" role="status"><span><Spin size="small"/> 正在加载{switchingTo}…</span></div>}
   </div>
+  {showAlerts&&latestAlert&&<div className={`trade-observation ${latestAlert.kind}-alert`} role="status">
+   <strong>图中最近预警 · {alertMarkers[latestAlert.kind].name}</strong>
+   <span>{shanghaiMinute(latestAlert.time)} · {alertReading(latestAlert,rules)}{latestAlert.continued&&' · 延续上一交易日的 RSI 区间'}</span>
+   <span>{alertMarkers[latestAlert.kind].followUp}</span>
+  </div>}
   {data&&<div className={`trade-observation ${showPoints&&latest?latest.kind:''}`} role="status">
    {showPoints&&latest?<>
     <strong>{daily?'最近日线观察':recent?'最新确认':'历史观察'} · {observationName(latest,daily)}</strong>
     <span>{daily?latest.time.slice(0,10):shanghaiMinute(latest.time)} · 收盘参考价 <b>{latest.price.toFixed(3)}</b>{latestRsi&&` · ${latestRsi}`}</span>
     <span>{latest.reason}。{!daily&&(recent?'请结合日线趋势与仓位判断。':'此为历史触发点。')}</span>
+    {latestTrade&&latestTrade!==latest&&<span>最近买卖点 · {observationName(latestTrade,false)} · {shanghaiMinute(latestTrade.time)} · 收盘参考价 <b>{latestTrade.price.toFixed(3)}</b></span>}
    </>:<>
     <strong>{showPoints?dataStatus:'买卖观察点已隐藏'}</strong>
     <span>{daily?'结合收盘价、均线与成交量确认，触发条件见下方策略。':`RSI 从超卖区回到 ${rules.oversold} 及以上且收盘上涨时观察开仓。若收盘仍低于下行的 BOLL 中轨，标记为超卖反弹。`}</span>

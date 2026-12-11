@@ -79,6 +79,12 @@
 .trade-observation.rebound{background:#f4f7fd;border-color:#dfe8f5}
 .momentum-color,.trade-observation.momentum-triggered strong{color:#6947a8}
 .trade-observation.momentum-triggered{background:#f8f5fd;border-color:#eadff6}
+.trade-chart-toggles{display:flex;flex-wrap:wrap;gap:12px}
+.trade-chart-legend>span{white-space:nowrap}
+.oversold-alert-color,.trade-observation.oversold-alert strong{color:#286f83}
+.trade-observation.oversold-alert{background:#f4fafc;border-color:#dbeaf0}
+.overbought-alert-color,.trade-observation.overbought-alert strong{color:#a15537}
+.trade-observation.overbought-alert{background:#fff8f4;border-color:#f2e2d7}
 .momentum-returns{display:flex;gap:4px 16px;flex-wrap:wrap}
 
 .global-market-panel{margin-bottom:20px}

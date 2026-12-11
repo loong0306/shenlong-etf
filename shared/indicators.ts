@@ -24,9 +24,13 @@ export function closedBars(bars:Bar[],period:Period,now=Date.now()):Bar[] {
 export function isFresh(time:string,now=Date.now()):boolean {
  const age=now-Date.parse(time);return Number.isFinite(age)&&age>=-10000&&age<=120000;
 }
+export function rsiAlertKind(value:number|null,rules:Pick<Rules,'oversold'|'overbought'>):Signal['kind']|null {
+ if(value===null||!Number.isFinite(value))return null;
+ return value<rules.oversold?'oversold':value>rules.overbought?'overbought':null;
+}
 export function makeSignal(symbol:string,value:number|null,time:string,rules:Rules):Signal|null {
- if(!rules.enabled||value===null||!Number.isFinite(value))return null;
- const kind=value<rules.oversold?'oversold':value>rules.overbought?'overbought':null;
+ if(!rules.enabled||value===null)return null;
+ const kind=rsiAlertKind(value,rules);
  return kind?{id:`${symbol}-${kind}-${time}`,symbol,kind,value,time,createdAt:Date.now(),read:false,mode:'live'}:null;
 }
 export function shouldNotify(signal:Signal,history:Signal[],now=Date.now()):boolean {
