@@ -12,7 +12,7 @@ export function normalizeFavorites(value:unknown):string[]{
 }
 export function normalizeHistory(value:unknown):{live:Signal[]}{
  const v=value as Record<string,unknown>|null;
- const valid=(list:unknown,mode:'live'):Signal[]=>Array.isArray(list)?list.filter((s):s is Signal=>s&&typeof s.id==='string'&&ETFS.some(e=>e.symbol===s.symbol)&&['oversold','overbought'].includes(s.kind)&&s.mode===mode&&typeof s.value==='number'&&Number.isFinite(s.value)&&s.value>=0&&s.value<=100&&typeof s.createdAt==='number'&&Number.isFinite(s.createdAt)&&typeof s.time==='string'&&Number.isFinite(Date.parse(s.time))&&typeof s.read==='boolean').slice(0,200):[];
+ const valid=(list:unknown,mode:'live'):Signal[]=>Array.isArray(list)?list.filter((s):s is Signal=>s&&typeof s.id==='string'&&ETFS.some(e=>e.symbol===s.symbol)&&(['oversold','overbought'].includes(s.kind)||(['entry','exit','risk'].includes(s.kind)&&typeof s.reason==='string'))&&s.mode===mode&&typeof s.value==='number'&&Number.isFinite(s.value)&&s.value>=0&&s.value<=100&&typeof s.createdAt==='number'&&Number.isFinite(s.createdAt)&&typeof s.time==='string'&&Number.isFinite(Date.parse(s.time))&&typeof s.read==='boolean').slice(0,200):[];
  return {live:valid(v?.live,'live')};
 }
 export function useStored<T>(key:string,normalize:(v:unknown)=>T):[T,(next:T|((prev:T)=>T))=>void]{

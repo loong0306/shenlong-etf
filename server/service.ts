@@ -4,6 +4,10 @@ import {minuteSession,shanghaiMinute} from '../shared/chartTimeline.ts';
 import {CHINEXT_MOMENTUM_INSTRUMENTS,CHINEXT_MOMENTUM_SYMBOL,CHINEXT_MOMENTUM_TIME,evaluateChinextMomentum,type ChinextMomentum} from '../shared/chinextMomentum.ts';
 import {GLOBAL_INSTRUMENTS,GLOBAL_MARKET_REFRESH_MS,type GlobalMarket} from '../shared/globalMarket.ts';
 import {bollinger,rsi,closedBars} from '../shared/indicators.ts';
+import {parseTechIndex,strategyReference,techIndexUrl} from './strategyReference.ts';
+import {createExecutionHistory} from './executionHistory.ts';
+import {CHECK_WINDOW} from '../shared/focusStrategy.ts';
+import {withRelativeVolume} from '../shared/intradayContext.ts';
 import type {Mode,Period,MarketData,ChartData,HolderData,Envelope} from '../shared/types.ts';
 import {parseTencentQuotes,parseBars,parseMinute,parseHolders,parseGlobalQuotes,number} from './parsers.ts';
 export function validateRequest(symbol:string,period:string,mode:string='live'):void{
@@ -11,7 +15,7 @@ export function validateRequest(symbol:string,period:string,mode:string='live'):
  if(!['minute','m5','day'].includes(period))throw new Error('不支持的时间周期');
  if(mode!=='live')throw new Error('无效数据模式');
 }
-export function createService(fetchText:(url:string,encoding?:string)=>Promise<string>){
+export function createService(fetchText:(url:string,encoding?:string)=>Promise<string>,executionFile?:URL){
  const cache=new Map<string,{until:number;value:unknown}>();const pending=new Map<string,Promise<any>>();
  async function cached<T>(key:string,ttl:number|((value:T)=>number),fn:()=>Promise<T>):Promise<T>{
   const hit=cache.get(key);if(hit&&hit.until>Date.now())return hit.value as T;
@@ -22,16 +26,30 @@ export function createService(fetchText:(url:string,encoding?:string)=>Promise<s
  function meta(mode:Mode,source:string,sourceUrl:string):Envelope{return {mode,source,sourceUrl,fetchedAt:new Date().toISOString(),warnings:[]};}
  function readChart(symbol:string,period:Period,mode:Mode='live'):Promise<ChartData>{
   return cached(`chart:${mode}:${symbol}:${period}`,45000,async()=>{
-   const sourceUrl=period==='minute'?`https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${symbol}`:period==='m5'?`https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${symbol},m5,,180`:`https://ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},day,,,120,qfq`;
+   const sourceUrl=period==='minute'?`https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${symbol}`:period==='m5'?`https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${symbol},m5,,320`:`https://ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},day,,,120,qfq`;
    const data=JSON.parse(await fetchText(sourceUrl));
-   const bars=period==='minute'?parseMinute(data,symbol):parseBars(data,symbol,period);
+   const parsed=period==='minute'?parseMinute(data,symbol):parseBars(data,symbol,period);
+   const bars=period==='m5'?withRelativeVolume(parsed).slice(-180):parsed;
    if(!bars.length)throw new Error('暂无可用图表数据');
    const completed=closedBars(bars,period);const prices=completed.map(b=>b.close);
    return {...meta(mode,'腾讯财经 · 公开K线',sourceUrl),symbol,period,bars,rsi:rsi(prices),bands:bollinger(prices),indicatorTime:completed.at(-1)?.time??null};
   });
  }
- return {
-  async market(mode:Mode='live'):Promise<MarketData>{
+ async function referenceFor(symbol:string){
+  if(symbol==='sh513130'){
+   return cached('reference:HSTECH',45000,async()=>{
+    const bars=parseTechIndex(JSON.parse(await fetchText(techIndexUrl(320))));
+    if(!bars.length)throw new Error('恒生科技指数缺失');
+    return strategyReference('HSTECH',bars);
+   });
+  }
+  const [benchmark,daily]=await Promise.all([
+   readChart('sh000300','m5'),readChart(symbol,'day'),
+  ]);
+  const confirmed=(data:ChartData)=>data.bars.filter(b=>data.indicatorTime&&b.time<=data.indicatorTime);
+  return strategyReference('sh000300',confirmed(benchmark),confirmed(daily));
+ }
+ async function market(mode:Mode='live'):Promise<MarketData>{
    if(mode!=='live')throw new Error('无效数据模式');
    return cached('market:'+mode,800,async()=>{
     const sourceUrl='https://qt.gtimg.cn/q='+INSTRUMENTS.map(e=>e.symbol).join(',');
@@ -41,7 +59,24 @@ export function createService(fetchText:(url:string,encoding?:string)=>Promise<s
     if(quotes.length<INSTRUMENTS.length)result.warnings.push(`仅获取到${quotes.length}/${INSTRUMENTS.length}个标的行情，缺失标的不参与统计`);
     return result;
    });
-  },
+  }
+ const executions=createExecutionHistory(executionFile);
+ async function attachExecutions(data:ChartData):Promise<ChartData>{
+  await executions.ready;
+  const end=data.indicatorTime;
+  if(end&&!executions.checks.has(end)&&Date.now()-Date.parse(end)<=CHECK_WINDOW){
+   const quotes=await market().catch(()=>null);
+   const quote=quotes?.quotes.find(q=>q.symbol==='sh513130');
+   if(quote)await executions.record(end,quote,Date.now());
+  }
+  const warnings=executions.failed?[...data.warnings,'盘口记录不可用，重启后可能丢失']:data.warnings;
+  return {...data,warnings,bars:data.bars.map(bar=>{
+   const execution=executions.checks.get(bar.time);
+   return execution?{...bar,execution}:bar;
+  })};
+ }
+ return {
+  market,
   async globalMarket():Promise<GlobalMarket>{
    return cached('global-market',GLOBAL_MARKET_REFRESH_MS,async()=>{
     const codes=GLOBAL_INSTRUMENTS.map(instrument=>`${instrument.market}.${instrument.code}`).join(',');
@@ -55,7 +90,10 @@ export function createService(fetchText:(url:string,encoding?:string)=>Promise<s
   },
   async chart(symbol:string,period:Period,mode:Mode='live'):Promise<ChartData>{
    validateRequest(symbol,period,mode);
-   return readChart(symbol,period,mode);
+   const chart=readChart(symbol,period,mode);
+   if(period!=='m5'||!['sh510300','sz159915','sh513130'].includes(symbol))return chart;
+   const [data,reference]=await Promise.all([symbol==='sh513130'?chart.then(attachExecutions):chart,referenceFor(symbol).catch(()=>undefined)]);
+   return reference?{...data,reference}:{...data,warnings:[...data.warnings,'参照行情不全，暂停新增买点']};
   },
   async chinextMomentum(now=Date.now()):Promise<ChinextMomentum>{
    const minute=await readChart(CHINEXT_MOMENTUM_SYMBOL,'minute');

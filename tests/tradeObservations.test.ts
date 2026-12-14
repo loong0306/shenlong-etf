@@ -2,9 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {analyzeIntraday,tradeObservations} from '../shared/tradeObservations.ts';
 import {DEFAULT_RULES,rsi} from '../shared/indicators.ts';
+import {FIVE_MINUTES} from '../shared/comparison.ts';
 import type {Bar} from '../shared/types.ts';
 const prices=[...Array.from({length:18},(_,i)=>100-i),100,101,102];
-const bars=(values=prices):Bar[]=>values.map((close,i)=>({time:new Date(Date.parse('2026-11-11T09:35:00+08:00')+i*300000).toISOString(),open:close,close,high:close+.1,low:close-.1,volume:100,amount:400}));
+const bars=(values=prices):Bar[]=>values.map((close,i)=>({time:new Date(Date.parse('2026-11-11T00:00:00+08:00')+FIVE_MINUTES[i]*60000).toISOString(),open:close,close,high:close+.1,low:close-.1,volume:100,amount:400}));
 const now=Date.parse('2026-11-11T15:01:00+08:00');
 
 test('entry confirms recovery from oversold on a rising closed candle, at its actual close',()=>{
@@ -27,9 +28,10 @@ test('a single alert marks each continuous RSI extreme before the corresponding 
   const history=bars(values);
   const alert={kind:alertKind,time:history[14].time,price:history[14].close,rsi:rsi(values.slice(0,15)),continued:false};
   const beforeAlert=analyzeIntraday(history,DEFAULT_RULES,now,history[13].time);
-  assert.deepEqual(beforeAlert,{alerts:[],observations:[]});
+  assert.deepEqual(beforeAlert.alerts,[]);assert.deepEqual(beforeAlert.observations,[]);
+  assert.equal(beforeAlert.current?.time,history[13].time);
   const inAlert=analyzeIntraday(history,DEFAULT_RULES,now,history[17].time);
-  assert.deepEqual(inAlert,{alerts:[alert],observations:[]});
+  assert.deepEqual(inAlert.alerts,[alert]);assert.deepEqual(inAlert.observations,[]);
   const afterAlert=analyzeIntraday(history,DEFAULT_RULES,now,history[18].time);
   assert.deepEqual(afterAlert.alerts,[alert]);
   assert.deepEqual(afterAlert.observations.map(({kind,time})=>[kind,time]),[[observationKind,history[18].time]]);
@@ -75,14 +77,14 @@ test('thresholds follow configured rules, independently of notification preferen
 const decline=Array.from({length:16},(_,i)=>100-i);
 test('one position at a time: a second oversold recovery does not add another entry',()=>{
  // 跌至超卖 → 反弹穿越30 → 再跌回超卖 → 再次反弹穿越30
- const values=[...decline,88,92,95,90,86,82,80,84,88,92];
+ const values=[...decline,88,93,95,90,86,82,80,84,88,92];
  const result=tradeObservations(bars(values),DEFAULT_RULES,now);
  assert.equal(result.length,1);
  assert.equal(result[0].kind,'entry');
  assert.equal(result[0].time,bars(values)[17].time);
 });
 test('entry and exit keep alternating so each point is a position change',()=>{
- const roundTrip=bars([...decline,88,92,96,100,104,108,112,116,120,117,121,125,122,118,114,110,106,102,98,94,90,86,80,74,68,62,56,60,66,100]);
+ const roundTrip=bars([...decline,88,93,96,100,104,108,112,116,120,117,121,125,122,118,114,110,106,102,98,94,90,86,80,74,68,62,56,60,66,100]);
  const result=tradeObservations(roundTrip,DEFAULT_RULES,now);
  assert.deepEqual(result.map(p=>p.kind),['entry','cooling','exit','entry']);
 });
@@ -98,14 +100,14 @@ test('an oversold rebound below the falling middle band does not open a position
 const rally=Array.from({length:16},(_,index)=>100+index);
 const coolingRally=[...rally,114,117,119,121,117,116,114];
 
-test('a reduction needs a later confirmed close strictly below the reference low',()=>{
+test('a small break needs a second close strictly below the reference low',()=>{
  const history=bars([...coolingRally,113.9,113.8,104]);
  const points=tradeObservations(history,DEFAULT_RULES,now);
  assert.deepEqual(points.map(({kind,time,price})=>[kind,time,price]),[
-  ['cooling',history[22].time,114],['exit',history[24].time,113.8],
+  ['cooling',history[22].time,114],['exit',history[25].time,104],
  ]);
  assert.match(points[1].reason,/113\.900/);
- const cachedPoints=tradeObservations(history,DEFAULT_RULES,now,history[23].time);
+ const cachedPoints=tradeObservations(history,DEFAULT_RULES,now,history[24].time);
  assert.deepEqual(cachedPoints,points.slice(0,1));
 });
 

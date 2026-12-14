@@ -31,7 +31,12 @@ export function parseTencentQuotes(raw:string):Quote[]{
   if(price===null||price<=0||previousClose===null||previousClose<=0||volume===null||!time||!Number.isFinite(Date.parse(time)))continue;
   const lots=(i:number)=>{const n=number(f[i]);return n===null?null:n*100;};
   const depth=(start:number)=>Array.from({length:5},(_,i)=>({price:number(f[start+i*2]),volume:lots(start+i*2+1)})).filter((d):d is {price:number;volume:number}=>d.price!==null&&d.price>0&&d.volume!==null&&d.volume>=0);
-  quotes.push({...info,price,previousClose,change:price-previousClose,changePct:(price/previousClose-1)*100,open:number(f[5])??price,high:number(f[33])??price,low:number(f[34])??price,volume:volume*100,amount:number(f[35]?.split('/')[2]),buyVolume:lots(7),sellVolume:lots(8),turnover:number(f[38]),totalShares:info.kind==='etf'?number(f[72]):null,iopv:null,time,bids:depth(9),asks:depth(19)});
+  // Tencent publishes premium (%) and indicative NAV together. Reject stale formats
+  // and missing values instead of substituting the previous day's fund NAV.
+  const premium=number(f[77]),nav=number(f[78]);
+  const iopv=info.kind==='etf'&&nav!==null&&nav>0&&premium!==null&&
+   Math.abs((price/nav-1)*100-premium)<0.02?nav:null;
+  quotes.push({...info,price,previousClose,change:price-previousClose,changePct:(price/previousClose-1)*100,open:number(f[5])??price,high:number(f[33])??price,low:number(f[34])??price,volume:volume*100,amount:number(f[35]?.split('/')[2]),buyVolume:lots(7),sellVolume:lots(8),turnover:number(f[38]),totalShares:info.kind==='etf'?number(f[72]):null,iopv,time,bids:depth(9),asks:depth(19)});
  }
  return quotes;
 }

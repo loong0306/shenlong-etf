@@ -108,7 +108,11 @@
  .global-market-group:last-child .global-market-quotes{grid-template-columns:1fr}
 }
 .trade-strategy-details{margin:0 18px 14px;border:1px solid #e9edf4;border-radius:6px;font-size:12px;line-height:1.7;color:#66768b}
-.trade-strategy-details summary{padding:8px 13px;cursor:pointer;font-weight:550;color:#50637e}
+.trade-strategy-details summary{padding:8px 13px;cursor:pointer;font-weight:550;color:#50637e;font-size:11px;line-height:1.8;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.trade-strategy-details summary:hover{background:#f6f8fc}
+.trade-strategy-details .trade-guide-label{margin-left:12px;white-space:nowrap;color:#3669bc}
+.trade-strategy-details[open] .trade-guide-label{display:none}
+.trade-strategy-details .trade-pending{display:block;margin:2px 0 0 13px;color:#8b5b10}
 .trade-strategy-details dl{margin:0;padding:1px 13px 5px}
 .trade-strategy-details dt{margin-top:9px;font-weight:550;color:#50637e}
 .trade-strategy-details dd{margin:4px 0 7px;overflow-wrap:anywhere}
@@ -120,3 +124,13 @@
 .price-chart-viewport{position:relative;display:flow-root}
 .chart-period-loading{position:absolute;inset:0;display:flex;align-items:flex-start;justify-content:center;padding:10px}
 .chart-period-loading>span{display:flex;align-items:center;gap:7px;padding:5px 10px;border:1px solid var(--line);border-radius:5px;background:#fff;color:#66768b;font-size:11px}
+.risk-color,.trade-observation.risk strong{color:#a73610}
+.trade-observation.risk{background:#fff6ef;border-color:#f4d5c2}
+.focus-summary{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 10px;width:calc(100% - 18px);margin-bottom:4px;vertical-align:top;font-size:11px}
+.focus-summary b{font-size:12px;color:#2e486b}
+.focus-summary span:first-of-type{color:#3566ae;background:#eef4ff;border-radius:4px;padding:0 6px}
+.focus-summary span:last-child{font-weight:400;color:#687890}
+.book-pass{display:block;margin-left:13px;color:#087354}
+.alerts-toolbar{flex-wrap:wrap;gap:10px}
+@media(max-width:600px){.alerts-toolbar .ant-segmented{max-width:100%;overflow-x:auto;font-size:11px}.alerts-toolbar .ant-segmented-item-label{padding-inline:7px}}
+.signal-card .strategy-reason{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#61738a;font-size:11px;line-height:1.6;text-align:left}
